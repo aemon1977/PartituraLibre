@@ -1,4 +1,5 @@
 """Actualización automática, probada sobre una instalación de pega: nunca toca la real."""
+import contextlib
 import hashlib
 import io
 import tarfile
@@ -109,9 +110,11 @@ class Actualizacion(Aislada):
             return original(a, b)
         actualizar.os.replace = bloqueado
         try:
-            self.assertFalse(actualizar._sustituir(origen, destino, intentos=2))
+            with contextlib.redirect_stdout(io.StringIO()) as salida:   # el aviso es parte de lo que se prueba
+                self.assertFalse(actualizar._sustituir(origen, destino, intentos=2))
         finally:
             actualizar.os.replace = original
+        self.assertIn("se mantiene el anterior", salida.getvalue())
         self.assertEqual(destino.read_text(), "viejo")                       # se queda el que había
         self.assertFalse(destino.with_name(destino.name + ".nuevo").exists())   # sin restos
 
