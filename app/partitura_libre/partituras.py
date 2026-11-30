@@ -300,7 +300,9 @@ def midi_de(pos, clave):
 
 
 # Tempo: [[segundo, pulsos/min, indicación], …], ordenado y empezando en 0. La indicación vacía se escribe
-# sola según la velocidad. Los cambios empiezan siempre al principio de un compás.
+# sola según la velocidad. Los cambios empiezan siempre al principio de un compás. El primero está en el segundo
+# en que empieza el primer compás: 0 o, si los compases se han ajustado a la música, algo antes. Con indicación
+# None es un ajuste fino de quien toca (no es un cambio de tempo): mueve los compases, pero no se escribe.
 INDICACIONES = [(40, "Grave"), (60, "Largo"), (66, "Larghetto"), (76, "Adagio"), (108, "Andante"), (120, "Moderato"),
                 (156, "Allegro"), (176, "Vivace"), (200, "Presto"), (10**6, "Prestissimo")]
 CAMBIO_TEMPO = 0.04   # un cambio de menos del 4 % es la oscilación normal de quien toca, no un cambio de tempo
@@ -325,6 +327,7 @@ def leer_marca(texto, bpm):
     m = re.fullmatch(r"\s*(.*?)[\s♩=]*(\d{2,3})?\s*", texto)
     nombre = m.group(1).strip(" =♩")
     numero = max(20, min(300, int(m.group(2)))) if m.group(2) else bpm
+    numero = bpm if numero == int(round(bpm)) else numero   # se muestra redondeado: si no se toca, no cambia
     return ("" if nombre == indicacion(numero) else nombre), numero
 
 
@@ -339,7 +342,7 @@ def tempos_de(bpm, tempos=None):
 
 def negras_en(t, tempos):
     """Pulsos (negras) que han pasado en el segundo t, con esos cambios de tempo."""
-    q, t0, bpm = 0.0, 0.0, tempos[0][1]
+    q, t0, bpm = 0.0, tempos[0][0], tempos[0][1]   # el primer compás puede empezar antes del segundo 0
     for ti, b, *_ in tempos[1:]:
         if t <= ti:
             break
@@ -350,7 +353,7 @@ def negras_en(t, tempos):
 
 def segundos_en(q, tempos):
     """Lo contrario de `negras_en`: el segundo en que se llega al pulso q."""
-    q0, t0, bpm = 0.0, 0.0, tempos[0][1]
+    q0, t0, bpm = 0.0, tempos[0][0], tempos[0][1]
     for ti, b, *_ in tempos[1:]:
         qi = q0 + (ti - t0) * bpm / 60
         if q <= qi:
@@ -361,16 +364,20 @@ def segundos_en(q, tempos):
 
 def a_compas(t, tempos, pulsos=4):
     """El principio del compás en que cae el segundo t (ahí se escribe un cambio de tempo)."""
-    return segundos_en(negras_en(t, tempos) // pulsos * pulsos, tempos)
+    return segundos_en((negras_en(t, tempos) + 1e-3) // pulsos * pulsos, tempos)
 
 
 def poner_tempo(tempos, t, bpm, texto=""):
     """Cambio de tempo desde el compás del segundo t (bpm 0: quitar el cambio de ese compás)."""
-    previos = [x for x in tempos if x[0] < 1e-6] + [x for x in tempos[1:] if x[0] > 1e-6]
+    origen = tempos[0][0]
+    previos = [tempos[0]] + [x for x in tempos[1:] if x[0] > origen + 1e-6]
     inicio = a_compas(t, previos)
+    if bpm and bpm != next(x for x in reversed(previos) if x[0] <= inicio + 0.01)[1]:   # otra velocidad: sin los ajustes finos que siguen
+        hasta = next((x[0] for x in previos if x[0] > inicio + 0.01 and (len(x) < 3 or x[2] is not None)), float("inf"))
+        previos = [x for x in previos if not inicio + 0.01 < x[0] < hasta]
     resto = [x for x in previos if abs(x[0] - inicio) > 0.01]
-    if inicio < 0.01:                              # en el primer compás se cambia el tempo inicial
-        return [[0.0, bpm, texto]] + resto if bpm else previos
+    if inicio < origen + 0.01:                     # en el primer compás se cambia el tempo inicial
+        return [[origen, bpm, texto]] + resto if bpm else previos
     return sorted(resto + ([[round(inicio, 3), bpm, texto]] if bpm else []), key=lambda x: x[0])
 
 
@@ -394,6 +401,78 @@ def cambios_de_tempo(valores, bpm, seccion_s=SECCION_TEMPO_S):
             tempos = poner_tempo(tempos, k * seccion_s, v)
             actual = v
     return tempos
+
+
+AJUSTE_S = 0.03        # los compases se colocan con un error menor que esto
+MIN_PULSOS = 32        # con menos no hay pulso del que fiarse
+
+
+def rejilla(pulsos, primeros):
+    """Los tempos cuyos compases de 4 caen sobre los pulsos de la música, con el primer tiempo donde suena; o None
+    si no es fiable (pocos pulsos o irregulares, o no va de 4 en 4). Los pulsos que faltan o sobran se corrigen."""
+    if len(pulsos) < MIN_PULSOS or not primeros:
+        return None
+    saltos = [b - a for a, b in zip(pulsos, pulsos[1:])]
+    numeros, raros = [0], 0                           # n.º de cada pulso; None: sobra
+    referencia = 0                                    # último pulso bueno
+    for k in range(1, len(pulsos)):
+        cerca = sorted(saltos[max(0, k - 9):k + 8])
+        pasos = (pulsos[k] - pulsos[referencia]) / cerca[len(cerca) // 2]
+        raros += abs(pasos - 1) > 0.25
+        if pasos < 0.6:
+            numeros.append(None)
+            continue
+        numeros.append(numeros[referencia] + max(1, round(pasos)))
+        referencia = k
+    if raros > len(pulsos) * 0.1:
+        return None
+    numero_de = dict(zip(pulsos, numeros))
+    votos = [numero_de[t] for t in primeros if numero_de.get(t) is not None]
+    distancias = [b - a for a, b in zip(votos, votos[1:])]
+    fase = max(range(4), key=lambda f: sum(n % 4 == f for n in votos))
+    if sum(d % 4 == 0 for d in distancias) < 0.6 * max(len(distancias), 1) or sum(n % 4 == fase for n in votos) < 0.6 * len(votos):
+        return None                                   # 3/4, 6/8… o compases cambiantes
+    puntos = [(n, t) for n, t in zip(numeros, pulsos) if n is not None]
+
+    def recta(ps):
+        n, mx, my = len(ps), sum(p[0] for p in ps) / len(ps), sum(p[1] for p in ps) / len(ps)
+        m = sum((x - mx) * (y - my) for x, y in ps) / sum((x - mx) ** 2 for x, _ in ps)
+        return m, my - m * mx
+    marcas = []                                       # (n.º de pulso, segundo) de cada principio de compás, sin el temblor de la detección
+    for n in range(fase, puntos[-1][0] + 1, 4):
+        rectas = []                                   # con los pulsos de los dos lados o, si ahí cambia el tempo, de uno
+        for desde, hasta in ((n - 8, n + 8), (n - 8, n), (n, n + 8)):
+            vecinos = [p for p in puntos if desde <= p[0] <= hasta]
+            if len(vecinos) >= 4:
+                m, b = recta(vecinos)
+                rectas.append((max(abs(t - (m * k + b)) for k, t in vecinos), m * n + b))
+        if rectas:
+            marcas.append((n, rectas[0][1] if rectas[0][0] <= AJUSTE_S else min(rectas)[1]))
+    m, b = recta(marcas)
+    if all(abs(t - (m * n + b)) <= AJUSTE_S for n, t in marcas):   # tempo fijo
+        nudos = [(marcas[0][0], m * marcas[0][0] + b), (marcas[-1][0], m * marcas[-1][0] + b)]
+    else:                                             # si varía, los tramos rectos más largos que se ajustan
+        nudos, k = [marcas[0]], 0
+        while k < len(marcas) - 1:
+            siguiente = k + 1
+            for j in range(k + 2, len(marcas)):
+                (n0, t0), (n1, t1) = marcas[k], marcas[j]
+                if any(abs(t - (t0 + (n - n0) * (t1 - t0) / (n1 - n0))) > AJUSTE_S for n, t in marcas[k + 1:j]):
+                    break
+                siguiente = j
+            k = siguiente
+            nudos.append(marcas[k])
+    paso = (nudos[1][1] - nudos[0][1]) / (nudos[1][0] - nudos[0][0])
+    while nudos[0][1] > 0:                            # compases enteros hasta el principio del audio
+        nudos[0] = (nudos[0][0] - 4, nudos[0][1] - 4 * paso)
+    nudos = [(n, round(t, 4)) for n, t in nudos]
+    tempos, escrito = [], None
+    for (n0, t0), (n1, t1) in zip(nudos, nudos[1:]):
+        bpm = round(60 * (n1 - n0) / (t1 - t0), 6)
+        cambia = escrito is None or (abs(bpm - escrito) / escrito >= CAMBIO_TEMPO and n1 - n0 >= 32)
+        escrito = bpm if cambia else escrito
+        tempos.append([t0, bpm, "" if cambia else None])
+    return tempos if all(20 <= t[1] <= 300 for t in tempos) else None
 
 
 def pulso(t, bpm):
@@ -509,7 +588,7 @@ def repeticiones_escritas(notas, tempos, letra=()):
 
 
 def compases_de_cambio(tempos):
-    return {int(round(negras_en(t[0], tempos)) // 4) for t in tempos[1:]}
+    return {int(round(negras_en(t[0], tempos)) // 4) for t in tempos[1:] if len(t) < 3 or t[2] is not None}
 
 
 def misma_letra(una, otra):
@@ -664,7 +743,7 @@ def guardar_notas(ruta, bpm, notas, letra=(), acordes=(), tempos=(), piano=False
         datos["letra"] = [f[1] for f in filas]
     if acordes:
         datos["acordes"] = [list(a) for a in acordes]
-    if tempos and (len(tempos) > 1 or tempos[0][2]):
+    if tempos and (len(tempos) > 1 or tempos[0][0] or tempos[0][2]):
         datos["tempos"] = [list(t) for t in tempos]
     if piano:
         datos["piano"] = True

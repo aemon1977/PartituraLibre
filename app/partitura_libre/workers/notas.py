@@ -126,7 +126,7 @@ def importar(ruta):
     return [f[0] for f in filas], bpm, [f[1] for f in filas], piano
 
 
-def detectar_acordes(audio, bpm, armadura=0):
+def detectar_acordes(audio, tempos, armadura=0):
     """Acordes de la canción (con todos sus instrumentos), uno cada dos pulsos como mucho.
     ponytail: la voz también cuenta en el cromagrama; restar la voz aislada si confunde acordes."""
     import librosa
@@ -134,10 +134,21 @@ def detectar_acordes(audio, bpm, armadura=0):
     sr, salto = 22050, 2048
     y, _ = librosa.load(audio, sr=sr, mono=True)
     croma = librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=salto, norm=None)   # 12 × tramos de ~0,09 s
-    trozo_s = 2 * 60 / bpm
-    bordes = [int(round(k * trozo_s * sr / salto)) for k in range(int(croma.shape[1] * salto / sr / trozo_s) + 2)]   # sin deriva
+    final = partituras.negras_en(croma.shape[1] * salto / sr, tempos)
+    tiempos = [max(0.0, partituras.segundos_en(2 * k, tempos)) for k in range(int(final / 2) + 2)]   # cada dos pulsos, sin deriva
+    bordes = [int(round(t * sr / salto)) for t in tiempos]
     cromas = [croma[:, a:max(b, a + 1)].mean(axis=1).tolist() for a, b in zip(bordes, bordes[1:]) if a < croma.shape[1]]
-    return partituras.acordes(cromas, trozo_s, armadura)
+    return [[round(tiempos[int(k)], 3), *a] for k, *a in partituras.acordes(cromas, 1, armadura)]
+
+
+def ajustar_compases(audio):
+    """Tempos con los compases donde suenan en la música (Beat This!), o None si no son fiables o falla."""
+    from partitura_libre import pulso
+    try:
+        return partituras.rejilla(*pulso.detectar(audio))
+    except Exception as e:   # queda el método anterior
+        print("No se pudieron detectar los pulsos con Beat This!:", e)
+        return None
 
 
 def detectar_tempos(audio, bpm):
@@ -304,6 +315,8 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
         for marca in list(parte.recurse().getElementsByClass(tempo.MetronomeMark)):
             marca.activeSite.remove(marca)
         for k, (t, b, texto) in enumerate(tempos if parte is partitura.parts[0] else []):   # «Andante ♩ = 99» en su compás
+            if texto is None:   # ajuste fino de los compases
+                continue
             q = 0.0 if k == 0 else round(pulsos(t) * 4) / 4
             m = compases.get(int(q // 4) + 1)
             if m is not None:
@@ -341,7 +354,7 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
     for p, f in ((p_notas, f_notas), (p_mid, f_mid), (p_xml, f_xml)):
         reemplazar(p, f)
     return {"midi": f_mid.name, "musicxml": f_xml.name, "notas": f_notas.name, "bpm": bpm, "n": len(notas), "sobre": bool(sobre),
-            "con_letra": sum(bool(t) for t in letra), "acordes": len(acordes), "cambios_de_tempo": len(tempos) - 1,
+            "con_letra": sum(bool(t) for t in letra), "acordes": len(acordes), "cambios_de_tempo": sum(t[2] is not None for t in tempos[1:]),
             "repeticiones": len(repeticiones or ())}
 
 
@@ -366,6 +379,15 @@ def main():
     try:
         if o["cmd"] == "vivo":
             return en_vivo()
+        if o["cmd"] == "compases":   # solo los compases y los acordes de una partitura que ya existe
+            emitir("progreso", v=0.1, msg="Buscando el pulso y los compases")
+            tempos = ajustar_compases(o["cancion"])
+            if tempos is None:
+                emitir("error", msg="No se encontró un pulso claro de 4 tiempos por compás. La partitura no ha cambiado.")
+                return 1
+            emitir("progreso", v=0.5, msg="Buscando los acordes")
+            emitir("fin", tempos=tempos, acordes=detectar_acordes(o["cancion"], tempos, o["armadura"]) if o["acordes"] else [])
+            return 0
         if o["cmd"] == "transcribir":
             emitir("progreso", v=0.0, msg="Cargando el motor Basic Pitch")
             notas, bpm, final = detectar(o["audio"], o.get("trozo_s", TROZO_S), VOZ if o.get("melodia") else None, o.get("hasta"))
@@ -379,12 +401,13 @@ def main():
             tempos = partituras.tempos_de(bpm)
             if notas and not o.get("bpm"):   # tempo automático: también sus cambios a lo largo de la canción
                 emitir("progreso", v=0.88, msg="Midiendo el tempo")
-                tempos = [t for t in detectar_tempos(o.get("acordes_de") or o["audio"], bpm) if t[0] < final]
+                musica = o.get("acordes_de") or o["audio"]
+                tempos = [t for t in ajustar_compases(musica) or detectar_tempos(musica, bpm) if t[0] < final]
                 bpm = tempos[0][1]
             acordes = []
             if notas and o.get("acordes_de"):
                 emitir("progreso", v=0.9, msg="Buscando los acordes")
-                acordes = detectar_acordes(o["acordes_de"], bpm, partituras.tonalidad(notas)[0] if o.get("armadura") is None else o["armadura"])
+                acordes = detectar_acordes(o["acordes_de"], tempos, partituras.tonalidad(notas)[0] if o.get("armadura") is None else o["armadura"])
                 acordes = [a for a in acordes if a[0] < final]
             if not notas and parada:
                 emitir("error", msg="Parado antes de analizar nada: no había nada que conservar. El audio original se conserva.")

@@ -182,6 +182,8 @@ class Pentagrama(QWidget):
                 nombre = partituras.nombre_acorde(raiz, tipo, self.armadura)
                 p["acorde"] = f'{p["acorde"]}  {nombre}' if p.get("acorde") else nombre
         for k, (t, bpm, texto) in enumerate(self.tempos):   # el tempo inicial y cada cambio, sobre su compás
+            if texto is None:                # ajuste fino de los compases: no se escribe
+                continue
             q = partituras.negras_en(t, self.tempos) - 0.1
             p = piezas[0] if k == 0 and piezas else next((p for p in piezas if p["q"] >= q), None)
             if p is not None:

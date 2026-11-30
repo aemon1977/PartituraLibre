@@ -895,6 +895,31 @@ class Interfaz(Aislada):
         vista.poner(notas[:40], bpm=120, repeticiones=[seguida])                 # ya no son los compases que se analizaron
         self.assertEqual({i for s in vista.sistemas for p in s for i in p["col"]}, set(range(40)))
 
+    def test_ajustar_compases_no_toca_las_notas_ni_guarda_solo(self):
+        p = self.v.partituras
+        d = proyectos.crear("Compases", "partitura")
+        escribir_wav(d / "a.wav", [(60, 0.5)])
+        partituras.guardar_notas(d / "n.notas.json", 103, [[1.0 + k, 1.4 + k, 60 + k, 0.7] for k in range(8)], ["la"] * 8)
+        proyectos.guardar(d, {**proyectos.leer(d), "audio": "a.wav"})
+        proyectos.anotar_resultado(d, "partitura", midi="n.mid", musicxml="n.musicxml", notas="n.notas.json", bpm=103)
+        p.abrir_proyecto(d)
+        self.assertTrue(p.b_compases.isEnabled())
+        notas, letra, antes = [list(n) for n in p.notas], list(p.letra), (d / "n.notas.json").read_bytes()
+        tempos = [[-0.5979, 155.746393, ""], [4.0252, 156.1, None]]
+        p._resultado = {"t": "fin", "tempos": tempos, "acordes": [[0.0, 0, ""]]}
+        p._fin(0, False, d)
+        self.assertEqual((p.notas, p.letra, p._tempos(), p.acordes), (notas, letra, tempos, [[0.0, 0, ""]]))
+        self.assertEqual((d / "n.notas.json").read_bytes(), antes)                # solo se guarda al pulsar «Guardar»
+        self.assertEqual(list(p.vista._marcas) or [-0.5979], [-0.5979])
+        marcas = [x["tempo"] for s in p.vista.sistemas for x in s if x.get("tempo")]
+        self.assertEqual(marcas, ["Allegro ♩ = 156"])                            # el ajuste fino no se escribe
+        p.vista.grab()
+        p.renombrar_tempo(-0.5979)                                               # cambiar solo el nombre no mueve los compases
+        p._editor_tempo.setText("Con brío ♩ = 156")
+        p._editor_tempo.editingFinished.emit()
+        self.assertEqual((p._tempos(), p.tempo.value()), ([[-0.5979, 155.746393, "Con brío"], tempos[1]], 0))
+        p._marcar_cambios(False)
+
     def test_lector_pide_lo_que_falta_sin_descargar_solo(self):
         from partitura_libre import editor, lector
         from tests.test_lector import DATOS

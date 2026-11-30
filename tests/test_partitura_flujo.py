@@ -1,9 +1,11 @@
 """WAV sintético de notas conocidas -> MIDI -> MusicXML, con el motor real en su proceso aparte."""
 import json
+import tempfile
 import threading
 import time
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 from partitura_libre import partituras, rutas, tareas
 from tests.comun import ESCALA, Aislada, escribir_wav
@@ -212,6 +214,38 @@ class Flujo(Aislada):
         eventos, _ = ejecutar({**orden, "nombre": "sin"})
         self.assertIsNone(partituras.leer_repeticiones(self.dir / eventos[-1]["notas"]))         # sin buscar: se hará cuando se pueda
 
+    def test_la_ia_encuentra_el_pulso_y_los_compases_de_un_audio(self):
+        """Batería a 132, con el bombo en el primer tiempo y empezando a los 0,8 s: los compases caen en el bombo."""
+        import numpy as np
+        import soundfile as sf
+        sr, paso, azar = 44100, 60 / 132, np.random.default_rng(1)
+        x = np.zeros(int(sr * 45))
+        t = np.arange(int(sr * 0.25)) / sr
+        bombo = np.sin(2 * np.pi * (45 * t + 2.5 * (1 - np.exp(-t * 30)))) * np.exp(-t * 14)
+        caja = azar.normal(size=len(t)) * np.exp(-t * 22) * 0.5
+        plato = azar.normal(size=len(t)) * np.exp(-t * 70) * 0.15
+        bajos = [55, 55, 41.2, 49]
+        for k in range(92):
+            a = int(sr * (0.8 + k * paso))
+            for golpe, donde in ((bombo if k % 4 == 0 else bombo * 0.6, k % 2 == 0), (caja, k % 2 == 1), (plato, True)):
+                if donde:
+                    x[a:a + len(t)] += golpe
+            largo = np.arange(int(sr * paso * 0.9)) / sr
+            f = bajos[k // 4 % 4]
+            x[a:a + len(largo)] += 0.25 * (np.sin(2 * np.pi * 2 * f * largo) + (np.sin(2 * np.pi * 5 * f * largo) if k % 4 == 0 else 0)) * np.exp(-largo * 3)
+            b = a + int(sr * paso / 2)
+            x[b:b + len(t)] += plato * 0.7
+        sf.write(self.dir / "bateria.wav", (x / abs(x).max() * 0.8).astype("float32"), sr)
+        eventos, codigo = ejecutar({"cmd": "compases", "cancion": str(self.dir / "bateria.wav"), "acordes": True, "armadura": 0})
+        self.assertEqual(codigo, 0, eventos)
+        tempos = eventos[-1]["tempos"]
+        self.assertAlmostEqual(tempos[0][1], 132, delta=0.7)
+        for compas in range(2, 20):
+            q = partituras.negras_en(0.8 + 4 * compas * paso, tempos)
+            self.assertLess(abs(q - 4 * round(q / 4)), 0.15)
+        eventos, codigo = ejecutar({"cmd": "compases", "cancion": str(escribir_wav(self.dir / "corto.wav", [(60, 0.5)] * 4)), "acordes": False, "armadura": 0})
+        self.assertEqual((codigo, eventos[-1]["t"]), (1, "error"))                # sin pulso claro no cambia nada
+
     def test_ritmos_irregulares_no_generan_tresillos(self):
         """Regresión: los tresillos que deducía la conversión hacían que MuseScore se cerrase al abrir el archivo."""
         notas = [[i / 3 * 0.5, (i + 1) / 3 * 0.5, 60 + i % 5, 0.7] for i in range(24)] + [[4.1, 4.37, 72, 0.7], [4.43, 5.0, 74, 0.7]]
@@ -362,6 +396,47 @@ class Notacion(unittest.TestCase):
         self.assertEqual(partituras.compas(4.0, 60), 1)
         for fig in partituras.NEGRAS:                            # ida y vuelta figura <-> segundos
             self.assertEqual(partituras.figura(partituras.segundos_de(fig, 96), 96), fig)
+
+    def test_los_compases_se_ajustan_a_los_pulsos_de_la_musica(self):
+        def musica(paso, n=300, por_compas=4, primero=1):
+            t, pulsos = 0.7, []
+            for k in range(n):
+                pulsos.append(round(t + (k * 7 % 3 - 1) * 0.01, 2))             # el detector tiembla ±10 ms
+                t += paso(k)
+            return pulsos, pulsos[primero::por_compas]
+        for nombre, paso, visibles in (("fijo", lambda k: 0.5, 1), ("otro", lambda k: 60 / 155.6, 1), ("cambia", lambda k: 0.5 if k < 153 else 0.6, 2)):
+            pulsos, primeros = musica(paso)
+            for quita, pon in (((), ()), ((40, 43, 90, 200), (60, 220))):          # y a veces se salta un pulso o inventa otro
+                oidos = sorted([t for k, t in enumerate(pulsos) if k not in quita] + [pulsos[k] + 0.2 for k in pon])
+                tempos = partituras.rejilla(oidos, [t for t in primeros if t in oidos])
+                self.assertEqual(sum(t[2] is not None for t in tempos), visibles, nombre)
+                self.assertLessEqual(tempos[0][0], 0)
+                for k, t in enumerate(pulsos):
+                    q = partituras.negras_en(t, tempos)
+                    self.assertLess(abs(q - round(q)), 0.2, (nombre, k))
+                    self.assertEqual(round(q) % 4 == 0, k % 4 == 1, (nombre, k))
+                for t in tempos:                                                # los cambios, siempre en una barra de compás
+                    self.assertAlmostEqual(partituras.negras_en(t[0], tempos) % 4, 0, places=2) if t is tempos[0] else \
+                        self.assertLess(min(partituras.negras_en(t[0], tempos) % 4, 4 - partituras.negras_en(t[0], tempos) % 4), 0.01)
+        self.assertIsNone(partituras.rejilla(*musica(lambda k: 0.5, por_compas=3)))   # un vals no se fuerza a 4
+        self.assertIsNone(partituras.rejilla(*musica(lambda k: 0.5, n=20)))
+        self.assertIsNone(partituras.rejilla(*musica(lambda k: (0.3, 0.5, 0.9)[k * k % 7 % 3])))
+        self.assertIsNone(partituras.rejilla([], []))
+
+    def test_el_comienzo_de_los_compases_no_se_pierde_al_guardar_ni_al_cambiar_el_tempo(self):
+        T = [[-0.5551, 155.746393, ""], [30.2646, 156.2, None]]
+        T[1][0] = round(partituras.segundos_en(80, T[:1]), 4)
+        notas = [[1.0, 1.3, 60, 0.7], [40.0, 40.3, 62, 0.7]]
+        with tempfile.TemporaryDirectory() as d:
+            for tempos in (T[:1], T):
+                partituras.guardar_notas(Path(d) / "n.json", tempos[0][1], notas, tempos=tempos, repeticiones=[])
+                self.assertEqual(partituras.leer_tempos(Path(d) / "n.json"), tempos)
+                self.assertEqual(partituras.repeticiones_validas(partituras.leer_repeticiones(Path(d) / "n.json"), tempos), [])
+        self.assertEqual(partituras.leer_marca("Con brío 156", 155.746393), ("Con brío", 155.746393))   # se ve 156: no se ha tocado
+        self.assertEqual(partituras.poner_tempo(T, -0.5, 155.746393, "Con brío"), [[-0.5551, 155.746393, "Con brío"], T[1]])
+        self.assertEqual(partituras.poner_tempo(T, 0.2, 120), [[-0.5551, 120, ""]])          # otra velocidad: sin el ajuste fino
+        self.assertAlmostEqual(partituras.a_compas(T[1][0] + 0.001, T), T[1][0], places=3)
+        self.assertEqual(partituras.compases_de_cambio(T), set())
 
     def test_elegir_repeticiones(self):
         def elegir(musica, **k):   # una letra por compás; «.» no es igual a nada

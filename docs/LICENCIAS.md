@@ -1,6 +1,6 @@
 # Dependencias y licencias
 
-El código propio de Partitura Libre es MIT (`LICENSE`). Salvo la fuente Bravura, nada de lo siguiente va dentro de los paquetes: se descarga en el primer arranque (o al pulsar un botón) desde su origen oficial, con versión y suma de verificación fijadas en `app/requisitos/*.txt`, los lanzadores y `app/partitura_libre/editor.py`.
+El código propio de Partitura Libre es MIT (`LICENSE`). Salvo la fuente Bravura y el modelo de Beat This!, nada de lo siguiente va dentro de los paquetes: se descarga en el primer arranque (o al pulsar un botón) desde su origen oficial, con versión y suma de verificación fijadas en `app/requisitos/*.txt`, los lanzadores y `app/partitura_libre/editor.py`.
 
 | Componente | Para qué | Licencia | Origen |
 |---|---|---|---|
@@ -21,6 +21,7 @@ El código propio de Partitura Libre es MIT (`LICENSE`). Salvo la fuente Bravura
 | librosa, resampy, scipy, scikit-learn, numba | Dependencias de Basic Pitch | ISC / BSD | PyPI |
 | pretty_midi, mido | Escritura de MIDI | MIT | PyPI |
 | music21 | MIDI a MusicXML | BSD 3 | PyPI |
+| Beat This!, modelo «small0» (Instituto de Percepción Computacional, JKU Linz) | Pulso y compases de una canción. Convertido a ONNX sin cambiar los pesos; **sí va incluido** en `app/partitura_libre/recursos/`, con su licencia. Los autores avisan de que parte de la música con la que se entrenó tiene derechos de autor o licencias Creative Commons limitadas, y que cada uno debe valorar si afecta a su uso | MIT (código y pesos) | github.com/CPJKU/beat_this |
 | Fuente Bravura (Steinberg) | Claves y figuras del pentagrama; **sí va incluida** en `app/partitura_libre/recursos/` | SIL Open Font License 1.1 | github.com/steinbergmedia/bravura |
 | MuseScore Studio 4.7.5 (opcional) | Edición gráfica y PDF; en el Lector, convertir la partitura y darle sonido; programa aparte | GPL v3 | github.com/musescore/MuseScore |
 | Audiveris 5.11.0 (opcional) | Lector: reconocer partituras en PDF o imagen; programa aparte con su propio Java | AGPL v3 | github.com/Audiveris/audiveris |

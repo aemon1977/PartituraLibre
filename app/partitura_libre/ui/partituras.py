@@ -298,7 +298,10 @@ class PaginaPartituras(QWidget):
         # clave, nombres y zoom van abajo, como en la barra de estado de un editor de partituras
         self.b_tempo = tema.boton("Tempo…", self.editar_tempo,
                                   ayuda="Tempo e indicación (Andante, Allegro…) desde el compás de la nota elegida; sin nota elegida, el del principio")
-        pie = tema.herramientas(aviso, None, self.b_atajos, "|", self.clave, self.tonalidad, self.b_tempo, "|",
+        self.b_compases = tema.boton("Ajustar compases", self.ajustar_compases,
+                                     ayuda="Busca con una IA incluida en el programa (sin internet) el pulso de la canción y dónde empieza cada compás,\n"
+                                           "y cambia el tempo y los acordes. Las notas y la letra no cambian. Las partituras nuevas ya salen así.")
+        pie = tema.herramientas(aviso, None, self.b_atajos, "|", self.clave, self.tonalidad, self.b_tempo, self.b_compases, "|",
                                 self.plegar, "|",
                                 tema.boton("−", lambda: self._zoom(-10), ayuda="Más pequeña en la hoja: caben más compases por página (menos papel)"),
                                 self.e_zoom,
@@ -391,6 +394,7 @@ class PaginaPartituras(QWidget):
             if letras.instalado(modelo) else f"Primero descarga el modelo de voz «{modelo}» en la sección Letras")
         self.b_regenerar.setEnabled(hay and bool(self.notas))
         self.b_tempo.setEnabled(hay and bool(self.notas))
+        self.b_compases.setEnabled(hay and bool(self.notas) and audio and not grabando)
         self.b_pdf.setEnabled(hay and bool(self.notas))
         self.b_midi.setEnabled(guardada)
         self.b_xml.setEnabled(guardada)
@@ -663,8 +667,8 @@ class PaginaPartituras(QWidget):
                 nombre, bpm = partituras.leer_marca(texto, actual[1])
                 self.tempos = partituras.poner_tempo(tempos, actual[0], bpm, nombre)
                 self._marcar_cambios()
-                if actual[0] <= 0.01:
-                    self.tempo.setValue(bpm)   # el tempo del principio es el del selector
+                if actual[0] <= tempos[0][0] + 0.01 and bpm == int(bpm):   # (uno ajustado a la música lleva decimales: no cabe)
+                    self.tempo.setValue(int(bpm))   # el tempo del principio es el del selector
                 self.e_estado.setText(f"Tempo: {partituras.marca_tempo(bpm, nombre)}. Pulsa «Guardar» para escribirlo en el MusicXML.")
             self._dibujar()
 
@@ -681,16 +685,17 @@ class PaginaPartituras(QWidget):
         fila = self.tabla.currentRow()
         tempos = self._tempos()
         if t is None:
-            t = self.notas[fila][0] if 0 <= fila < len(self.notas) else 0.0
+            t = self.notas[fila][0] if 0 <= fila < len(self.notas) else tempos[0][0]
         inicio = partituras.a_compas(t, tempos)
+        del_principio = inicio <= tempos[0][0] + 0.01
         vigente = next(x for x in reversed(tempos) if x[0] <= inicio + 0.01)
-        cambio_aqui = inicio > 0.01 and abs(vigente[0] - inicio) <= 0.01
+        cambio_aqui = not del_principio and abs(vigente[0] - inicio) <= 0.01 and vigente[2] is not None
         d = QDialog(self)
         d.setWindowTitle("Tempo")
         v = QVBoxLayout(d)
         v.setContentsMargins(20, 18, 20, 16)
-        compas = int(partituras.negras_en(inicio, tempos) // 4) + 1
-        v.addWidget(tema.etiqueta(f"<b>Tempo desde el compás {compas}</b>" if inicio > 0.01 else "<b>Tempo del principio</b>"))
+        compas = int(round(partituras.negras_en(inicio, tempos)) // 4) + 1
+        v.addWidget(tema.etiqueta(f"<b>Tempo desde el compás {compas}</b>" if not del_principio else "<b>Tempo del principio</b>"))
         v.addWidget(tema.etiqueta("Para poner un cambio de tempo más adelante, elige antes una nota de ese compás y pulsa "
                                   "«Tempo…». Para cambiar uno que ya está, pulsa su marca en la partitura.", "tenue"))
         pulsos = QSpinBox()
@@ -719,10 +724,11 @@ class PaginaPartituras(QWidget):
         r = d.exec()
         if r == QDialog.Rejected:
             return
-        self.tempos = partituras.poner_tempo(tempos, inicio, 0 if r == 2 else pulsos.value(), elegido())
+        bpm = vigente[1] if pulsos.value() == int(round(vigente[1])) else pulsos.value()   # se muestra redondeado
+        self.tempos = partituras.poner_tempo(tempos, inicio, 0 if r == 2 else bpm, elegido())
         self._marcar_cambios()
-        if inicio <= 0.01:
-            self.tempo.setValue(self.tempos[0][1])   # el tempo del principio es el del selector
+        if del_principio and bpm == int(bpm):
+            self.tempo.setValue(int(bpm))   # el tempo del principio es el del selector
         self._dibujar()
         self.e_estado.setText(("Cambio de tempo quitado." if r == 2 else "Tempo puesto: " + partituras.marca_tempo(pulsos.value(), elegido()) + ".")
                               + " Pulsa «Guardar» para escribirlo en el MusicXML.")
@@ -829,6 +835,11 @@ class PaginaPartituras(QWidget):
         self._lanzar({"cmd": "regenerar", "cancion": str(self._audio() or ""), "voz": str(voces[-1]) if voces else "", "notas": str(edicion), "carpeta": str(self.proyecto), "sobre": sobre,
                       "nombre": self.proyecto.name, "bpm": self.tempo.value() or None, **self._notacion()}, "Guardando…")
 
+    def ajustar_compases(self):
+        armadura = self.tonalidad.currentData()
+        self._lanzar({"cmd": "compases", "cancion": str(self._audio()), "acordes": bool(self.acordes),
+                      "armadura": partituras.tonalidad(self.notas)[0] if armadura is None else armadura}, "Buscando el pulso y los compases…")
+
     def cancelar(self):
         """La primera vez, para y conserva lo hecho; la segunda, cancela del todo."""
         if not self.tarea:
@@ -855,6 +866,15 @@ class PaginaPartituras(QWidget):
         r = self._resultado
         if cancelada:
             self.e_estado.setText("Análisis cancelado. El audio original se conserva.")
+        elif r and r["t"] == "fin" and "tempos" in r:   # «Ajustar compases»: las notas no cambian y se guarda cuando se quiera
+            self.barra.setValue(1000)
+            if carpeta == self.proyecto:
+                self.tempos, self.bpm, self.acordes = r["tempos"], r["tempos"][0][1], r["acordes"] or self.acordes
+                self.tempo.setValue(0)
+                self._marcar_cambios()
+                self._dibujar()
+                self.e_estado.setText(f"Compases ajustados a la música: {partituras.marca_tempo(self.bpm)}. Pulsa «Guardar» para conservarlos "
+                                      "y buscar las repeticiones; si no te convencen, vuelve a abrir la partitura sin guardar.")
         elif r and r["t"] == "fin":
             version = {k: r[k] for k in ("midi", "musicxml", "notas", "bpm")}
             if r.get("sobre"):   # «Guardar» sobre la misma partitura: se actualiza su entrada, no se añade otra
@@ -877,7 +897,7 @@ class PaginaPartituras(QWidget):
                 if r.get("sobre"):
                     self.e_estado.setText(f"Guardada: {r['musicxml']}, {r['midi']} y sus notas.")
                 else:
-                    self.e_estado.setText(parada + f"Partitura creada: {r['n']} notas a {r['bpm']} pulsos/min"
+                    self.e_estado.setText(parada + f"Partitura creada: {r['n']} notas a {round(r['bpm'])} pulsos/min"
                                       + (f", {r['con_letra']} con letra" if r.get("con_letra") else "")
                                       + f" → {r['musicxml']} y {r['midi']}. Revísala a la derecha. " + aviso)
             self.cambio.emit()
@@ -886,7 +906,7 @@ class PaginaPartituras(QWidget):
                                          "Mira logs/motores.log o ejecuta el Diagnóstico en Ajustes.")
             self.e_estado.setText(motivo)
             tema.reclasificar(self.e_estado, "error")
-            tema.error(self, "No se pudo crear la partitura", motivo + "\n\nEl audio original se conserva en el proyecto.")
+            tema.error(self, "No se pudo completar", motivo + "\n\nEl audio original se conserva en el proyecto.")
         self._botones()
 
     # -- revisión -------------------------------------------------------------
