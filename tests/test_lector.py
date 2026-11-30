@@ -106,6 +106,35 @@ class Instrumento(Aislada):
             rutas.TEMP = origen
         self.assertEqual(extraido.read_bytes(), b"datos")
 
+    def test_si_musescore_se_cierra_de_golpe_se_reintenta_una_vez(self):
+        """También si ya había creado el archivo (visto en Windows): lo que dejó a medias no se aprovecha."""
+        salida, intentos = self.dir / "x.mid", []
+
+        def ejecutar(fallos, deja_archivo):
+            def falso(orden, *_, **__):
+                intentos.append(salida.exists())   # cada intento empieza sin el archivo del anterior
+                if len(intentos) <= fallos:
+                    if deja_archivo:
+                        salida.write_text("a medias")
+                    raise RuntimeError("código 3221225477")
+                salida.write_text("completo")
+            return falso
+        originales = lector.ejecutar, lector._musescore
+        lector._musescore = lambda: ("musescore", {})
+        try:
+            for deja_archivo in (False, True):
+                intentos.clear()
+                lector.ejecutar = ejecutar(1, deja_archivo)
+                self.assertEqual(lector.musescore(self.dir / "x.musicxml", salida).read_text(), "completo")
+                self.assertEqual(intentos, [False, False])
+                intentos.clear()
+                lector.ejecutar = ejecutar(2, deja_archivo)
+                with self.assertRaisesRegex(RuntimeError, "3221225477"):   # dos veces seguidas: se dice
+                    lector.musescore(self.dir / "x.musicxml", salida)
+                self.assertEqual(intentos, [False, False])
+        finally:
+            lector.ejecutar, lector._musescore = originales
+
     def test_sin_componentes_lo_dice(self):
         origen = editor.buscar
         editor.buscar = lambda: (None, "")

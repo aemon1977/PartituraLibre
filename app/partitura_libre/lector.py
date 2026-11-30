@@ -214,10 +214,10 @@ def musescore(entrada, salida, cancelar=None):
         try:
             ejecutar([exe, "-o", salida, entrada], e, cancelar, limite=600)
         except RuntimeError:
-            # MuseScore se cierra a veces de golpe al arrancar (visto en Windows: 0xC0000005, 1 vez en unas 80
-            # conversiones) y a la segunda va bien: se reintenta una vez antes de dar el error
-            if salida.is_file():
-                raise
+            # MuseScore se cierra a veces de golpe (visto en Windows: 0xC0000005, 1 vez en unas 80 conversiones),
+            # al arrancar o con el archivo ya creado, y a la segunda va bien: se reintenta una vez antes de dar el
+            # error, sin fiarse de lo que haya escrito, que puede estar a medias
+            salida.unlink(missing_ok=True)
             ejecutar([exe, "-o", salida, entrada], e, cancelar, limite=600)
     finally:
         if rastro is not None and not habia and rastro.is_dir() \
