@@ -75,7 +75,8 @@ class PaginaPartituras(QWidget):
         self.captura.terminada.connect(self._toma_lista)
         self.captura.segmento.connect(self._segmento_vivo)
         self.captura.estado.connect(self._al_cambiar_captura)
-        self.b_importar = tema.boton("Importar audio…", self.importar, ayuda="WAV, MP3, FLAC u OGG")
+        self.b_importar = tema.boton("Importar audio…", self.importar,
+                                     ayuda="WAV, MP3, FLAC u OGG. Con esto basta: la partitura completa se crea y se guarda sola")
         t1, v1 = tema.tarjeta("1 · Grabar o importar")
         v1.addLayout(tema.fila(self.nombre, tema.boton("Carpeta…", self.elegir_destino), estirar=self.nombre))
         v1.addWidget(self.e_destino)
@@ -454,14 +455,15 @@ class PaginaPartituras(QWidget):
             proyectos.importar_audio(d, ruta)
         except OSError as e:
             return tema.error(self, "No se pudo importar", f"{e}\n\nComprueba que el archivo existe y que hay espacio libre.")
-        self._auto = False
+        self.tempo.setValue(0)      # uno puesto a mano era de otra canción, y sin «Automático» no se buscan los compases
+        self._auto = lanzar.instalado("partituras")   # con importar basta: la partitura completa se crea y se guarda sola
         self._toma_lista(d)
 
     def _toma_lista(self, carpeta):
         self.nombre.clear()
         self.abrir_proyecto(carpeta)
         self.cambio.emit()
-        if self._auto and self._audio():  # tras el borrador en vivo, la partitura definitiva de la toma entera
+        if self._auto and self._audio():  # tras importar, o tras el borrador en vivo (de la toma entera)
             self._auto = False
             self.transcribir()
 
@@ -606,6 +608,9 @@ class PaginaPartituras(QWidget):
                 self._sin_letra = "No se oye letra cantada: las notas salen de todo el audio, como en una pieza instrumental."
                 self._lanzar(orden, "Paso 2 de 2 · Detectando las notas…", seguir=True)
             return self._reconocer_letra(seguir, "Paso 1 de 2 · ", guardar_voz=voz)
+        if self.con_letra.isChecked():
+            self._sin_letra = ("Sin la voz ni la letra, porque no hay ningún modelo de voz: descarga uno en la sección Letras y "
+                               "pulsa «Detectar notas y crear partitura».")
         self._lanzar(orden, "Preparando el análisis…")
 
     def poner_letra(self):

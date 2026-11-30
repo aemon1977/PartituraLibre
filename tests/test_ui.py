@@ -442,6 +442,9 @@ class Interfaz(Aislada):
         wav = escribir_wav(self.dir / "grabacion 0012.wav", [(60, 0.5)])
         original = QFileDialog.getOpenFileName
         QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(wav), ""))
+        creadas = []
+        p.transcribir = lambda: creadas.append((p.proyecto.name, p.tempo.value()))   # aquí solo importa el nombre
+        p.tempo.setValue(103)                                                  # de otra canción
         try:
             tema.pedir_texto = lambda padre, titulo, mensaje, inicial="": (self.nombres_pedidos.append(inicial), None)[1]
             antes = len(proyectos.listar())
@@ -457,6 +460,8 @@ class Interfaz(Aislada):
             p.importar()
             self.assertEqual((p.proyecto, self.dialogos[-1]), (primera, "Ya existe"))
             self.assertFalse((primera.parent / "Mi canción-2").exists())   # sin copias numeradas
+            # importar la crea sola, una vez y con el tempo en «Automático»; ni cancelar ni abrir la que ya existe lo hacen
+            self.assertEqual(creadas, [("Mi canción", 0)])
         finally:
             QFileDialog.getOpenFileName = original
         p.version = {}
@@ -834,6 +839,65 @@ class Interfaz(Aislada):
         self.assertLess(x[0], x[-1])
         vista.plegar_repeticiones(False)                                         # desmarcado, se ve todo
         self.assertFalse([p for s in vista.sistemas for p in s if p.get("multi")])
+
+    def test_con_importar_el_audio_basta(self):
+        """Sin pulsar nada más: voz con su letra, introducción de los instrumentos, compases, repeticiones y guardado."""
+        import numpy as np
+        import soundfile as sf
+        from PySide6.QtWidgets import QFileDialog
+        from partitura_libre import separacion
+        from tests.comun import tono, voz
+        p = self.v.partituras
+        intro, canto_ = [(76, 1.0), (79, 1.0), (77, 1.0), (74, 1.0), (76, 1.0), (72, 1.0)], [(60, 0.8), (64, 0.8), (67, 0.8), (64, 0.8)]
+        cantada = np.concatenate([voz(*n) for n in canto_])
+        mezcla = np.concatenate([np.concatenate([tono(*n) for n in intro]), cantada])
+        sf.write(self.dir / "cancion.wav", (mezcla / abs(mezcla).max() * 0.9).astype("float32"), 44100)
+
+        def reconocer(seguir, paso, guardar_voz=None):   # separar la voz y reconocer la letra (tienen sus propias pruebas)
+            sf.write(guardar_voz, np.concatenate([np.zeros(6 * 44100), cantada]).astype("float32"), 44100)
+            seguir([[6.1 + 0.8 * k, 6.6 + 0.8 * k, t] for k, t in enumerate(["sol", "mar", "luz", "voz"])], "")
+        originales = QFileDialog.getOpenFileName, letras.instalado, separacion.instalado
+        QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(self.dir / "cancion.wav"), ""))
+        letras.instalado = separacion.instalado = lambda *_: True
+        p._reconocer_letra = reconocer
+        p.con_letra.setChecked(True)
+        p.con_instrumental.setChecked(True)
+        p._botones()
+        try:
+            p.importar()
+            self.assertIsNotNone(p.tarea)                                        # ha empezado sola
+            self.assertTrue(esperar(lambda: p.tarea is None, 240))
+        finally:
+            QFileDialog.getOpenFileName, letras.instalado, separacion.instalado = originales
+        self.assertEqual(self.dialogos, [])
+        guardada = [r for r in proyectos.leer(p.proyecto)["resultados"] if r["tipo"] == "partitura"]
+        self.assertEqual(len(guardada), 1)
+        self.assertIn(guardada[0]["ia"], ("GAME", "Basic Pitch"))
+        for archivo in ("midi", "musicxml", "notas"):
+            self.assertTrue((p.proyecto / guardada[0][archivo]).is_file())
+        self.assertEqual([p.letra[i] for i in p._cantadas() if p.letra[i]], ["sol", "mar", "luz", "voz"])
+        self.assertEqual([n[2] for i, n in enumerate(p.notas) if i not in p._cantadas()], [t for t, _ in intro])
+        self.assertIsNotNone(p.repeticiones)                                     # también se han buscado
+        self.assertFalse(p.b_instrumental.isEnabled())                           # no queda nada por añadir
+        self.assertNotIn("●", p.b_regenerar.text())                              # ni por guardar
+
+    def test_sin_modelo_de_voz_se_explica_por_que_no_hay_letra(self):
+        p = self.v.partituras
+        d = proyectos.crear("Sin modelo", "partitura")
+        escribir_wav(d / "a.wav", [(60, 0.5)])
+        proyectos.guardar(d, {**proyectos.leer(d), "audio": "a.wav"})
+        p.abrir_proyecto(d)
+        pedidas, original = [], letras.instalado
+        letras.instalado = lambda *_: False
+        p._lanzar = lambda orden, mensaje, seguir=False: pedidas.append(orden)
+        try:
+            p.con_letra.setChecked(True)
+            p._botones()
+            p.transcribir()
+        finally:
+            letras.instalado = original
+        self.assertNotIn("melodia", pedidas[0])
+        self.assertIn("descarga uno en la sección Letras", p._sin_letra)
 
     def test_las_partes_instrumentales_llevan_rotulo_y_no_letra(self):
         p = self.v.partituras
