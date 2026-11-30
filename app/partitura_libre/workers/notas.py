@@ -34,7 +34,7 @@ NOMBRES_ID = "nombres"   # marca en el MusicXML la línea de nombres de nota, pa
 MARGEN_S = 2   # contexto que se analiza de más a cada lado de un trozo
 
 
-def detectar(audio, trozo_s=TROZO_S, ajustes=None, limite=None):
+def detectar(audio, trozo_s=TROZO_S, ajustes=None, limite=None, avance=(0.0, 0.9), que="Analizado"):
     """(notas, bpm, segundo analizado). Con `limite` o si llega «parar», se detiene ahí."""
     import numpy as np
     import soundfile as sf
@@ -68,7 +68,7 @@ def detectar(audio, trozo_s=TROZO_S, ajustes=None, limite=None):
                 partituras.integrar(notas, ultima, [[round(a0 + float(i), 4), round(a0 + float(e), 4), int(t), round(float(v), 3)]
                                                     for i, e, t, v, _ in predict(str(trozo), modelo, **(ajustes or {}))[2]], a0, c0, c1)
                 hasta = c0 + len(nucleo) / sr
-                emitir("progreso", v=min(0.9, 0.9 * hasta * sr / total), msg=f"Analizado hasta {int(hasta // 60)}:{int(hasta % 60):02d}")
+                emitir("progreso", v=round(avance[0] + (avance[1] - avance[0]) * min(1.0, hasta * sr / total), 3), msg=f"{que} hasta {int(hasta // 60)}:{int(hasta % 60):02d}")
                 antes, c0 = nucleo[-margen:], c0 + len(nucleo) / sr
                 resto = leer(int(trozo_s * sr) - len(despues)) if len(despues) == margen else np.zeros(0, "float32")
                 nucleo = np.concatenate([despues, resto])
@@ -97,6 +97,47 @@ def detectar_canto(audio, trozo_s=TROZO_S, limite=None):
             print("GAME falló; se usa Basic Pitch:", e)
     notas, bpm, final = detectar(audio, trozo_s, VOZ, limite)
     return partituras.melodia(notas), bpm, final, "Basic Pitch"
+
+
+def detectar_instrumental(cancion, cantadas, hasta=None, avance=(0.0, 0.9)):
+    """(notas, trozos) de la línea más aguda de los instrumentos donde nadie canta (ver partituras.linea_aguda). Lo
+    demás se silencia antes de analizar la canción, para no escribir la voz dos veces."""
+    import soundfile as sf
+    silenciada = rutas.TEMP / f"sin-voz-{os.getpid()}.wav"
+    rutas.TEMP.mkdir(parents=True, exist_ok=True)
+    try:
+        with sf.SoundFile(cancion) as f:
+            sr = f.samplerate
+            huecos = partituras.sin_voz(cantadas, min(hasta or float("inf"), f.frames / sr))
+            if not huecos:
+                return [], []
+            with sf.SoundFile(silenciada, "w", sr, 1, subtype="PCM_16") as g:
+                hechos = 0
+                for bloque in f.blocks(blocksize=sr, dtype="float32", always_2d=True):
+                    x, abierto = bloque.mean(axis=1), [(int(a * sr) - hechos, int(b * sr) - hechos) for a, b in huecos]
+                    y = x * 0
+                    for a, b in abierto:
+                        y[max(a, 0):max(b, 0)] = x[max(a, 0):max(b, 0)]
+                    g.write(y)
+                    hechos += len(x)
+        notas = detectar(silenciada, avance=avance, que="Instrumentos")[0]
+    finally:
+        silenciada.unlink(missing_ok=True)
+    salida, tramos = [], []
+    for a, b in huecos:
+        linea = partituras.linea_aguda([n for n in notas if a - 0.02 <= n[0] < b - partituras.CORTE_S])
+        linea = [[max(n[0], a), min(n[1], b), *n[2:]] for n in linea if min(n[1], b) - max(n[0], a) >= partituras.CORTE_S]
+        if len(linea) >= 3:   # una o dos notas sueltas son ruido, no una melodía
+            salida += linea
+            tramos.append([linea[0][0], linea[-1][1]])
+    return salida, tramos
+
+
+def con_instrumental(notas, letra, nuevas):
+    """Las notas cantadas (con su letra) y las de los instrumentos (sin ella), en orden."""
+    filas = sorted([(list(n), t) for n, t in zip(notas, [*letra, *[""] * (len(notas) - len(letra))])] + [(list(n), "") for n in nuevas],
+                   key=lambda f: f[0][0])
+    return [n for n, _ in filas], [t for _, t in filas]
 
 
 def en_vivo():
@@ -263,13 +304,13 @@ def estimar_bpm(x, sr):
 
 
 def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra=(), armadura=None, acordes=(), tempos=None, piano=False,
-             sobre=None, repeticiones=None):
+             sobre=None, repeticiones=None, instrumental=()):
     """Escribe nombre.notas.json, nombre.mid y nombre.musicxml sin pisar nada; con `sobre` (nombre base de una versión
     que ya existe), la reemplaza: así «Guardar» guarda sobre la misma partitura en vez de crear otra numerada.
     El MIDI suena como se tocó (segundos reales); el MusicXML lleva el mismo ritmo que se ve en la hoja (compases
     de 4 tiempos exactos) y cada cambio de tempo se escribe en su compás (♩ = …)."""
     import pretty_midi
-    from music21 import clef, converter, harmony, key, metadata, note, pitch, stream, tempo
+    from music21 import clef, converter, expressions, harmony, key, metadata, note, pitch, stream, tempo
     tempos = partituras.tempos_de(bpm, tempos)
     pulsos = lambda t: partituras.negras_en(t, tempos)
     escritas = [list(n) for n in notas]   # paralela a `notas`, con el ritmo escrito y a tempo fijo
@@ -309,7 +350,7 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
     partitura = converter.parse(str(p_vista), format="midi", quarterLengthDivisors=(4,))
     p_vista.unlink(missing_ok=True)
     partitura.metadata = metadata.Metadata(title=titulo, composer="Transcripción automática · Partitura Libre")
-    clave = clave or partituras.clave_adecuada(notas, voz=any(letra))   # automática: la misma que elige el editor
+    clave = clave or partituras.clave_adecuada(partituras.cantadas(notas, instrumental), voz=any(letra))   # automática: la misma que elige el editor
     elegida = {"sol": clef.TrebleClef, "sol8": clef.Treble8vbClef, "fa": clef.BassClef, "do3": clef.AltoClef, "do4": clef.TenorClef}.get(clave)
     claves = [c for c, indices in zip((clef.TrebleClef, clef.BassClef), pentagramas) if indices] if dos_manos else [elegida]
     largo = max((len(p.getElementsByClass("Measure")) for p in partitura.parts), default=0)
@@ -322,7 +363,7 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
             for c in list(parte.recurse().getElementsByClass(clef.Clef)):
                 c.activeSite.remove(c)
             (parte.getElementsByClass("Measure").first() or parte).insert(0, elegida())
-        arm = partituras.tonalidad(notas)[0] if armadura is None else armadura
+        arm = partituras.tonalidad(partituras.cantadas(notas, instrumental))[0] if armadura is None else armadura
         (parte.getElementsByClass("Measure").first() or parte).insert(0, key.KeySignature(arm))
         en_armadura = partituras.alteraciones(arm)
         for n in parte.recurse().notes:      # cada nota, deletreada según la tonalidad (Si♭ y no La♯ en Fa mayor)
@@ -342,6 +383,11 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
             m = compases.get(int(q // 4) + 1)
             if m is not None:
                 m.insert(q % 4, tempo.MetronomeMark(text=texto or partituras.indicacion(b), number=int(round(b))))
+        for t, rotulo in partituras.rotulos(notas, instrumental) if parte is partitura.parts[0] else []:
+            q = round(pulsos(t) * 4) / 4
+            m = compases.get(int(q // 4) + 1)
+            if m is not None:
+                m.insert(q % 4, expressions.TextExpression(rotulo))
         for t, raiz, tipo in acordes if parte is partitura.parts[0] else []:   # cifrado americano encima del pentagrama (MuseScore puede mostrarlo en Do-Re-Mi)
             q = round(pulsos(t) * 4) / 4
             m = compases.get(int(q // 4) + 1)   # por número de compás (4/4): con voces, el offset de music21 se desplaza
@@ -371,7 +417,7 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
                            lyricIdentifier=NOMBRES_ID)
                 n.lyrics[-1].style.color = COLOR_NOMBRES   # en azul, para distinguirlos de la letra
     partitura.write("musicxml", fp=str(p_xml))
-    partituras.guardar_notas(p_notas, bpm, notas, letra, acordes, tempos, piano, repeticiones)
+    partituras.guardar_notas(p_notas, bpm, notas, letra, acordes, tempos, piano, repeticiones, instrumental)
     for p, f in ((p_notas, f_notas), (p_mid, f_mid), (p_xml, f_xml)):
         reemplazar(p, f)
     return {"midi": f_mid.name, "musicxml": f_xml.name, "notas": f_notas.name, "bpm": bpm, "n": len(notas), "sobre": bool(sobre),
@@ -409,6 +455,15 @@ def main():
             emitir("progreso", v=0.5, msg="Buscando los acordes")
             emitir("fin", tempos=tempos, acordes=detectar_acordes(o["cancion"], tempos, o["armadura"]) if o["acordes"] else [])
             return 0
+        if o["cmd"] == "instrumental":   # solo las notas de los instrumentos donde nadie canta, para una partitura que ya existe
+            emitir("progreso", v=0.0, msg="Buscando los instrumentos donde nadie canta")
+            nuevas, instrumental = detectar_instrumental(o["cancion"], json.loads(Path(o["notas"]).read_text(encoding="utf-8"))["notas"])
+            if not nuevas:
+                emitir("error", msg="No se encontró una melodía de los instrumentos en los huecos sin voz. La partitura no ha cambiado.")
+                return 1
+            emitir("fin", nuevas=nuevas, instrumental=instrumental)
+            return 0
+        instrumental = []
         if o["cmd"] == "transcribir":
             emitir("progreso", v=0.0, msg="Cargando el motor Basic Pitch")
             if o.get("melodia"):
@@ -419,6 +474,12 @@ def main():
             bpm = o.get("bpm") or bpm
             if o.get("melodia"):   # voz aislada: una sola línea, como se canta, y una sílaba por nota
                 notas, letra = partituras.letra_cantada(notas, o.get("palabras") or [])
+                if notas and o.get("instrumental") and o.get("acordes_de"):
+                    try:
+                        nuevas, instrumental = detectar_instrumental(o["acordes_de"], notas, final if parada else None, (0.85, 0.87))
+                        notas, letra = con_instrumental(notas, letra, nuevas)
+                    except Exception as e:   # sin ellas la partitura sigue siendo válida
+                        print("No se pudieron escribir los instrumentos:", e)
             else:
                 letra = partituras.asignar_letra(notas, o.get("palabras") or [])
             piano = not o.get("melodia")
@@ -431,7 +492,7 @@ def main():
             acordes = []
             if notas and o.get("acordes_de"):
                 emitir("progreso", v=0.9, msg="Buscando los acordes")
-                acordes = detectar_acordes(o["acordes_de"], tempos, partituras.tonalidad(notas)[0] if o.get("armadura") is None else o["armadura"])
+                acordes = detectar_acordes(o["acordes_de"], tempos, partituras.tonalidad(partituras.cantadas(notas, instrumental))[0] if o.get("armadura") is None else o["armadura"])
                 acordes = [a for a in acordes if a[0] < final]
             if not notas and parada:
                 emitir("error", msg="Parado antes de analizar nada: no había nada que conservar. El audio original se conserva.")
@@ -451,7 +512,7 @@ def main():
             d = json.loads(Path(o["notas"]).read_text(encoding="utf-8"))
             notas, bpm, letra = d["notas"], o.get("bpm") or d.get("bpm", 120), d.get("letra") or []
             piano = bool(d.get("piano", False))
-            acordes, parada, final = d.get("acordes") or [], False, 0
+            acordes, parada, final, instrumental = d.get("acordes") or [], False, 0, d.get("instrumental") or []
             tempos = partituras.tempos_de(bpm, d.get("tempos"))
         repeticiones = partituras.repeticiones_validas(d.get("repeticiones"), tempos) if o["cmd"] == "regenerar" else None
         if repeticiones is None:
@@ -461,7 +522,7 @@ def main():
                                                o["audio"] if transcribe and o.get("melodia") else o.get("voz"))
         emitir("fin", **escribir(notas, bpm, o["carpeta"], o["nombre"], o.get("titulo", o["nombre"]),
                                  o.get("clave", ""), o.get("nombres", False), letra, o.get("armadura"), acordes, tempos, piano,
-                                 o.get("sobre") if o["cmd"] == "regenerar" else None, repeticiones),
+                                 o.get("sobre") if o["cmd"] == "regenerar" else None, repeticiones, instrumental),
                **({"parada": True, "hasta": round(final, 1)} if parada else {}),
                **({"ia": ia} if o["cmd"] == "transcribir" else {}))
         return 0

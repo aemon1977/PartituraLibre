@@ -16,6 +16,7 @@ SONANDO = "#d9822b"  # nota que está sonando al reproducir
 MESA, PAPEL, TINTA, ELEGIDA, TENUE = "#2f3948", "#fdfcf7", "#1b2433", "#0f9d8f", "#7a8494"
 A4_ANCHO, A4_ALTO = 1000, 1414   # hoja A4 en unidades de dibujo (en pantalla se escala al ancho de la ventana)
 MARGEN, CABECERA = 60, 96         # margen de la hoja y alto del título, en esas unidades (este, por la escala)
+MAX_SILENCIOS = 8                 # compases en silencio que se juntan en uno: sobre él tienen que caber sus acordes
 REGULARES = (0.9, 0.75)           # parte de los compases que debe caber en una casilla: de las dos, la que ocupe menos líneas
 # Símbolos SMuFL de Bravura
 G_CLAVE = {"sol8": "\ue052", "sol": "", "fa": "", "do3": "", "do4": ""}
@@ -64,6 +65,7 @@ class Pentagrama(QWidget):
         self.notas, self.sel, self.bpm, self.clave, self.nombres, self.letra = [], -1, 120, "sol", True, []
         self.acordes = []   # [[segundo, raíz, tipo], …] encima del pentagrama
         self.tempos = [[0.0, 120, ""]]   # [[segundo, bpm, indicación], …]: el primero es el tempo inicial
+        self.instrumental = []   # trozos en que las notas son de los instrumentos: llevan su rótulo
         self.repeticiones, self.plegar = [], True   # ver partituras.elegir_repeticiones; plegar: escribirlas una sola vez
         self._doble = {}     # nota que no se escribe por estar en una repetición -> la escrita que suena igual (o -1)
         self._signos = {}    # compás -> {"abre", "cierra", "vez", "vez_ini", "vez_fin"}
@@ -86,15 +88,15 @@ class Pentagrama(QWidget):
 
     # -- contenido ----------------------------------------------------------
     def poner(self, notas, sel=-1, bpm=120, clave="", nombres=True, letra=(), titulo="", armadura=None, acordes=(), tempos=None, piano=False,
-             repeticiones=()):
+             repeticiones=(), instrumental=()):
         """`letra` es el texto bajo cada nota (paralela a `notas`). `armadura` en quintas (+ sostenidos,
         − bemoles); None la detecta de las notas."""
         self.notas, self.sel, self.bpm, self.nombres, self.letra = notas, sel, bpm or 120, nombres, list(letra)
-        self.acordes, self.repeticiones = list(acordes), list(repeticiones or ())
+        self.acordes, self.repeticiones, self.instrumental = list(acordes), list(repeticiones or ()), list(instrumental)
         self.tempos = partituras.tempos_de(self.bpm, tempos)
-        self.clave, self.titulo = clave or partituras.clave_adecuada(notas, voz=any(self.letra)), titulo
+        self.clave, self.titulo = clave or partituras.clave_adecuada(partituras.cantadas(notas, self.instrumental), voz=any(self.letra)), titulo
         self.piano = bool(piano and notas and not any(self.letra))
-        detectada = partituras.tonalidad(notas)
+        detectada = partituras.tonalidad(partituras.cantadas(notas, self.instrumental))
         self.armadura = detectada[0] if armadura is None else armadura
         self.tonalidad = detectada[1] if armadura is None else partituras.nombre_armadura(armadura)
         self._componer()
@@ -188,7 +190,12 @@ class Pentagrama(QWidget):
             p = piezas[0] if k == 0 and piezas else next((p for p in piezas if p["q"] >= q), None)
             if p is not None:
                 p["tempo"], p["tempo_t"] = partituras.marca_tempo(bpm, texto), t
-        return self._plegar(piezas)
+        for t, rotulo in partituras.rotulos(self.notas, self.instrumental):
+            q = round(partituras.negras_en(t, self.tempos) * 4) / 4
+            p = next((p for p in piezas if p["col"] and not p["ligada"] and p["q"] >= q), None)
+            if p is not None:
+                p["rotulo"] = rotulo
+        return self._juntar_silencios(self._plegar(piezas))
 
     def _plegar(self, piezas):
         """Escribe una sola vez lo que se repite: entre 𝄆 y 𝄇 si va seguido (con los compases distintos en 1.ª y 2.ª
@@ -260,6 +267,43 @@ class Pentagrama(QWidget):
         self._doble = {i: j for i, j in self._doble.items() if not any(i in p["col"] for p in salida)} if self._doble else {}
         return salida
 
+    def _juntar_silencios(self, piezas):
+        """Varios compases seguidos en silencio se escriben como uno con su número encima, y sobre él, los acordes de
+        cada uno separados por |. En piano tienen que callar las dos manos."""
+        if not self.plegar or self.insertar:
+            return piezas
+        compases = []
+        for p in piezas:
+            if compases and compases[-1][0]["compas"] == p["compas"]:
+                compases[-1].append(p)
+            else:
+                compases.append([p])
+        salida, grupo = [], []
+
+        def cerrar():
+            if len(grupo) < 2:
+                salida.extend(p for c in grupo for p in c)
+            else:
+                acordes = [c[0].get("acorde") or next((p["acorde"] for p in c if p.get("acorde")), "–") for c in grupo]
+                primera = {**grupo[0][0], "multi": len(grupo), "fig": "", "silencio": None, "abajo": False}
+                primera.pop("acorde", None)
+                if any(a != "–" for a in acordes):
+                    primera["acorde"] = " | ".join(acordes)
+                salida.append(primera)
+            grupo.clear()
+        for c in compases:
+            calla = all(p["silencio"] == "redonda" and not p["versos"] for p in c) and c[0]["compas"] not in self._signos
+            sigue = grupo and c[0]["compas"] == grupo[-1][0]["compas"] + 1 and len(grupo) < MAX_SILENCIOS \
+                and not any(p.get("tempo") for p in c)   # un cambio de tempo se tiene que ver en su compás
+            if not (calla and sigue):
+                cerrar()
+            if calla:
+                grupo.append(c)
+            else:
+                salida.extend(c)
+        cerrar()
+        return salida
+
     def _pulso_escrito(self, t):
         """Pulso en que está escrito lo que suena en el segundo t (en una repetición, el de la primera vez)."""
         q = partituras.negras_en(t, self.tempos)
@@ -290,8 +334,11 @@ class Pentagrama(QWidget):
                 if p.get("llamada"):
                     filas.append(("acorde", 2, m_acorde.horizontalAdvance(p["llamada"]) + 8 * z))
                 filas.append(("figura", 12 * z if p.get("alterada") else 0, (24 if p["col"] else 20) * z + (5 * z if p["puntillo"] else 0)))
-                if p.get("acorde"):
-                    filas.append(("acorde", 2, m_acorde.horizontalAdvance(p["acorde"]) + 8 * z))
+                if p.get("multi"):
+                    filas.append(("figura", 0, 90 * z))
+                if p.get("acorde"):   # los de un silencio largo se encogen si no caben
+                    ancho = m_acorde.horizontalAdvance(p["acorde"]) + 8 * z
+                    filas.append(("acorde", 2, min(ancho, 340 * z) if p.get("multi") else ancho))
                 if p["col"] and not p["ligada"]:
                     if self._cantado(p["col"]):
                         filas.append(("letra", 2, m_letra.horizontalAdvance(p.get("numero", "") + self._cantado(p["col"])) + 5 * z))
@@ -456,7 +503,7 @@ class Pentagrama(QWidget):
             return None
         s, p = anterior
         fin = min((o["q"] for piezas in self.sistemas[s:s + 2] for o in piezas if o["compas"] == p["compas"] and o["q"] > p["q"]),
-                  default=4 * p["compas"] + 4)
+                  default=4 * (p["compas"] + p.get("multi", 1)))
         return s, p["x"] + p["ancho"] * min(1.0, (q - p["q"]) / (fin - p["q"]))
 
     def poner_cursor(self, t):
@@ -598,9 +645,19 @@ class Pentagrama(QWidget):
                     g.drawText(QPointF(x_tempo, y_tempo), p["tempo"])
                     if pantalla:   # se puede pulsar para cambiarlo
                         self._marcas[p["tempo_t"]] = QRectF(x_tempo - 4, y_tempo - 16 * z, QFontMetrics(f_tempo).horizontalAdvance(p["tempo"]) + 8, 22 * z)
+                if p.get("rotulo"):                        # «Instrumental» o «Voz», en la línea del tempo y detrás de él
+                    g.setFont(f_letra)
+                    g.setPen(QColor(TINTA))
+                    x_rotulo = x - 2 + (QFontMetrics(f_tempo).horizontalAdvance(p["tempo"]) + 14 * z if p.get("tempo") else 0)
+                    g.drawText(QPointF(x_rotulo, base - acorde_y - (22 * z if self.acordes else 0)), p["rotulo"])
                 if p.get("acorde"):
                     g.setFont(f_acorde)
                     g.setPen(QColor(TINTA))
+                    cabe = p["ancho"] / max(1.0, QFontMetrics(f_acorde).horizontalAdvance(p["acorde"]) + 4 * z)
+                    if p.get("multi") and cabe < 1:
+                        menor = QFont(f_acorde)
+                        menor.setPixelSize(max(6, int(f_acorde.pixelSize() * cabe)))
+                        g.setFont(menor)
                     g.drawText(QPointF(x - 2, base - acorde_y), p["acorde"])
                 if p["compas"] != compas_actual:           # las alteraciones valen hasta el final del compás
                     compas_actual, estado = p["compas"], {}
@@ -622,6 +679,16 @@ class Pentagrama(QWidget):
                     g.setFont(musica)
                     for _, base_staff in claves:
                         g.drawText(QPointF((x + p["x1"]) / 2 - e, base_staff - 0.5 * e), G_SEGNO)
+                    continue
+                if p.get("multi"):                         # varios compases en silencio: barra gruesa con su número
+                    for _, base_staff in claves:
+                        medio, fin_x = base_staff - 2 * e, p["x1"] - 14 * z
+                        g.fillRect(QRectF(x, medio - 0.3 * e, fin_x - x, 0.6 * e), QColor(TINTA))
+                        g.setPen(QPen(QColor(TINTA), max(1.0, 1.6 * z)))
+                        for xb in (x, fin_x):
+                            g.drawLine(QPointF(xb, medio - e), QPointF(xb, medio + e))
+                        g.setFont(f_acorde)
+                        g.drawText(QRectF(x, base_staff - 6 * e, fin_x - x, 1.8 * e), Qt.AlignCenter, str(p["multi"]))
                     continue
                 if p["silencio"]:
                     simbolo, pos = G_SILENCIO[p["silencio"]]

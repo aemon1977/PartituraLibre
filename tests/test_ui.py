@@ -810,9 +810,64 @@ class Interfaz(Aislada):
         self.assertEqual(len(p.vista._hojas), hojas[150])
         p._zoom(100 - round(p.vista.zoom * 100))
 
+    def test_los_compases_seguidos_en_silencio_se_escriben_como_uno(self):
+        from partitura_libre.ui.pentagrama import Pentagrama
+        vista = Pentagrama()
+        vista.resize(1052, 800)
+        # compás 1, notas; 2-5, silencio; 6, notas; 7, silencio suelto; 8, notas; 9-20, silencio (con un cambio de tempo en el 15); 21, notas
+        notas = [[2.0 * c + k * 0.5, 2.0 * c + k * 0.5 + 0.5, 60 + k, 0.7] for c in (0, 5, 7, 20) for k in range(4)]
+        acordes = [[2.0, 0, ""], [4.0, 9, "m"], [5.0, 5, ""]]
+        for piano in (False, True):
+            for zoom in (0.5, 1.0, 2.0):
+                vista.cambiar_zoom(zoom)
+                vista.poner(notas, bpm=120, acordes=acordes, tempos=[[0.0, 120, ""], [28.0, 120, "Con brío"]], piano=piano)
+                piezas = [p for s in vista.sistemas for p in s]
+                self.assertEqual([(p["compas"] + 1, p["multi"]) for p in piezas if p.get("multi")], [(2, 4), (9, 6), (15, 6)])
+                primero = next(p for p in piezas if p.get("multi"))
+                self.assertEqual(primero["acorde"], "Do | Lam  Fa | – | –")        # los acordes de cada compás, en su sitio
+                self.assertEqual([p["compas"] + 1 for p in piezas if p.get("tempo")], [1, 15])
+                self.assertEqual({i for p in piezas for i in p["col"]}, set(range(len(notas))))
+                self.assertEqual(vista.exportar_pdf(self.dir / "s.pdf"), len(vista._hojas))
+                vista.grab()
+        x = [vista.lugar_de(t)[1] for t in (2.5, 5.0, 9.5)]                       # el cursor lo recorre entero
+        self.assertEqual(x, sorted(x))
+        self.assertLess(x[0], x[-1])
+        vista.plegar_repeticiones(False)                                         # desmarcado, se ve todo
+        self.assertFalse([p for s in vista.sistemas for p in s if p.get("multi")])
+
+    def test_las_partes_instrumentales_llevan_rotulo_y_no_letra(self):
+        p = self.v.partituras
+        d = proyectos.crear("Con introducción", "partitura")
+        escribir_wav(d / "a.wav", [(60, 0.5)])
+        voz = [[10.0 + k * 0.5, 10.5 + k * 0.5, 60 + k, 0.7] for k in range(4)]
+        partituras.guardar_notas(d / "n.notas.json", 120, voz, ["la"] * 4, repeticiones=[])
+        proyectos.guardar(d, {**proyectos.leer(d), "audio": "a.wav"})
+        proyectos.anotar_resultado(d, "partitura", midi="n.mid", musicxml="n.musicxml", notas="n.notas.json", bpm=120)
+        p.abrir_proyecto(d)
+        self.assertTrue(p.b_instrumental.isEnabled())
+        antes, intro = (d / "n.notas.json").read_bytes(), [[k * 1.0, k + 0.9, 73, 0.5] for k in range(8)]   # insiste en el Do♯
+        tonalidad = p.vista.tonalidad
+        p._resultado = {"t": "fin", "nuevas": intro, "instrumental": [[0.0, 7.9]]}
+        p._fin(0, False, d)
+        self.assertEqual((p.notas, p.letra), (intro + voz, [""] * 8 + ["la"] * 4))
+        self.assertEqual((d / "n.notas.json").read_bytes(), antes)               # solo se guarda al pulsar «Guardar»
+        self.assertFalse(p.b_instrumental.isEnabled())
+        self.assertEqual(p.vista.tonalidad, tonalidad)                           # la tonalidad, la de la voz
+        self.assertEqual([x["rotulo"] for s in p.vista.sistemas for x in s if x.get("rotulo")], ["Instrumental", "Voz"])
+        p.vista.grab()
+        self.assertEqual(p._cantadas(), [8, 9, 10, 11])
+        p._insertar(0, 75)                                                       # insertar en la introducción la alarga
+        self.assertEqual(p._cantadas(), [9, 10, 11, 12])
+        p._deshacer()
+        p._deshacer()
+        self.assertEqual((p.notas, p.letra, p.instrumental), (voz, ["la"] * 4, []))
+        p._marcar_cambios(False)
+
     def test_compases_de_4_tiempos_y_barras_alineadas(self):
         """Todos los compases dibujados suman 4 tiempos y las barras caen en el mismo sitio en todas las líneas."""
         vista = self.v.partituras.vista
+        vista.plegar = False                                  # sin juntar los silencios: se cuentan todos los compases
+        self.addCleanup(setattr, vista, "plegar", True)
         notas, t = [[0.80, 0.89, 60, 0.8], [0.894, 1.15, 62, 0.8], [1.0, 2.6, 64, 0.8], [2.6, 3.6, 55, 0.8]], 10.0   # misma semicorchea, solape, hueco
         for k in range(160):
             dura = (0.09, 0.2, 0.31, 0.62, 1.3)[k * 7 % 5]

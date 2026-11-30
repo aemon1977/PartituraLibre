@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from partitura_libre import partituras, rutas, tareas
-from tests.comun import ESCALA, Aislada, escribir_voz, escribir_wav
+from tests.comun import ESCALA, Aislada, escribir_voz, escribir_wav, tono, voz
 
 PASO = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
@@ -246,6 +246,40 @@ class Flujo(Aislada):
         eventos, codigo = ejecutar({"cmd": "compases", "cancion": str(escribir_wav(self.dir / "corto.wav", [(60, 0.5)] * 4)), "acordes": False, "armadura": 0})
         self.assertEqual((codigo, eventos[-1]["t"]), (1, "error"))                # sin pulso claro no cambia nada
 
+    def test_donde_nadie_canta_se_escriben_los_instrumentos(self):
+        """Una introducción de 6 s y la voz después: salen las dos, la letra solo en la voz, y nada se escribe dos veces."""
+        import numpy as np
+        import soundfile as sf
+        intro, canto_ = [(76, 1.0), (79, 1.0), (77, 1.0), (74, 1.0), (76, 1.0), (72, 1.0)], [(60, 0.8), (64, 0.8), (67, 0.8), (64, 0.8)]
+        acompana = lambda dura: sum(tono(t, dura) for t in (48, 55)) * 0.3
+        voz_ = np.concatenate([voz(*n) for n in canto_])
+        sf.write(self.dir / "voz.wav", np.concatenate([np.zeros(6 * 44100), voz_]).astype("float32"), 44100)
+        mezcla = np.concatenate([np.concatenate([tono(*n) for n in intro]) * 0.8 + acompana(6.0), voz_ + acompana(len(voz_) / 44100)])
+        sf.write(self.dir / "cancion.wav", (mezcla / abs(mezcla).max() * 0.9).astype("float32"), 44100)
+        orden = {"cmd": "transcribir", "audio": str(self.dir / "voz.wav"), "acordes_de": str(self.dir / "cancion.wav"), "carpeta": str(self.dir),
+                 "bpm": 60, "melodia": True, "palabras": [[6.1 + 0.8 * k, 6.6 + 0.8 * k, t] for k, t in enumerate(["sol", "mar", "luz", "voz"])]}
+        sin, codigo = ejecutar({**orden, "nombre": "sin"})
+        self.assertEqual(codigo, 0, sin)
+        _, solo_voz = partituras.leer_notas(self.dir / sin[-1]["notas"])
+        self.assertTrue(all(n[0] > 5.5 for n in solo_voz))
+        self.assertEqual(partituras.leer_instrumental(self.dir / sin[-1]["notas"]), [])
+        con, codigo = ejecutar({**orden, "nombre": "con", "instrumental": True})
+        self.assertEqual(codigo, 0, con)
+        archivo = self.dir / con[-1]["notas"]
+        (_, notas), letra, tramos = partituras.leer_notas(archivo), partituras.leer_letra(archivo), partituras.leer_instrumental(archivo)
+        self.assertEqual([n[2] for n in notas if partituras.es_instrumental(n[0], tramos)], [t for t, _ in intro])
+        self.assertEqual(partituras.cantadas(notas, tramos), solo_voz)                       # la voz sale igual
+        self.assertEqual([t for n, t in zip(notas, letra) if partituras.es_instrumental(n[0], tramos) and t], [])
+        self.assertEqual([t for t in letra if t], ["sol", "mar", "luz", "voz"])
+        xml = (self.dir / con[-1]["musicxml"]).read_text(encoding="utf-8")
+        self.assertEqual((xml.count(">Instrumental<"), xml.count(">Voz<")), (1, 1))
+        otra, codigo = ejecutar({"cmd": "regenerar", "notas": str(archivo), "carpeta": str(self.dir), "nombre": "otra"})
+        self.assertEqual(partituras.leer_instrumental(self.dir / otra[-1]["notas"]), tramos)  # guardar no lo pierde
+        # y para una partitura que ya existía, con el mismo resultado
+        nuevas, codigo = ejecutar({"cmd": "instrumental", "cancion": str(self.dir / "cancion.wav"), "notas": str(self.dir / sin[-1]["notas"])})
+        self.assertEqual((codigo, [n[2] for n in nuevas[-1]["nuevas"]]), (0, [t for t, _ in intro]))
+        self.assertFalse(list(rutas.TEMP.glob("sin-voz-*")))
+
     def test_ritmos_irregulares_no_generan_tresillos(self):
         """Regresión: los tresillos que deducía la conversión hacían que MuseScore se cerrase al abrir el archivo."""
         notas = [[i / 3 * 0.5, (i + 1) / 3 * 0.5, 60 + i % 5, 0.7] for i in range(24)] + [[4.1, 4.37, 72, 0.7], [4.43, 5.0, 74, 0.7]]
@@ -451,6 +485,36 @@ class Notacion(unittest.TestCase):
         self.assertAlmostEqual(partituras.a_compas(T[1][0] + 0.001, T), T[1][0], places=3)
         self.assertEqual(partituras.compases_de_cambio(T), set())
 
+    def test_no_se_pone_delante_un_compas_casi_vacio(self):
+        """Si el primer tiempo suena justo al empezar el audio, el primer compás empieza ahí."""
+        for inicio, esperado in ((0.06, 0.06), (0.25, 0.25), (0.8, 0.8 - 2.5)):
+            pulsos = [round(inicio + k * 0.625, 4) for k in range(120)]
+            for tempos in (partituras.rejilla(pulsos, pulsos[::4]), partituras._rejilla_fija(pulsos, pulsos[::4])):
+                self.assertAlmostEqual(tempos[0][0], esperado, delta=0.02)
+                self.assertEqual(partituras.tempos_de(tempos[0][1], tempos), tempos)
+                self.assertEqual(partituras.negras_en(0.0, [[0.2, 96, ""]]), 0.0)          # lo anterior va al principio del primero
+                self.assertEqual(round(partituras.negras_en(inicio + 2.5, tempos)) % 4, 0)
+        self.assertEqual(partituras.ritmo([[0.0, 0.5, 60, 0.7]], [[0.2, 120, ""]])[0][0], 0.0)
+        self.assertEqual(partituras.tempos_de(120, [[4.0, 90, ""]])[0], [0.0, 120, ""])     # un cambio posterior no es el principio
+
+    def test_linea_aguda_de_los_instrumentos(self):
+        linea = [[k * 0.5, k * 0.5 + 0.45, t, 0.5] for k, t in enumerate([76, 74, 72, 74, 76, 76, 77, 76])]
+        acordes = [[k * 1.0, k * 1.0 + 0.9, t, 0.6] for k in range(4) for t in (48, 60, 64)]
+        sueltas = [[4.1, 4.5, 50, 0.6]]                                           # el bajo solo, cuando la línea calla
+        self.assertEqual([n[2] for n in partituras.linea_aguda(linea + acordes + sueltas)], [n[2] for n in linea])
+        armonicos = [[k * 0.5, k * 0.5 + 0.45, linea[k][2] + 19, 0.3] for k in (1, 2, 5, 6)]   # parecen más agudos que la melodía
+        self.assertEqual([n[2] for n in partituras.linea_aguda(linea + acordes + armonicos)], [n[2] for n in linea])
+        self.assertEqual(partituras.linea_aguda([]), [])
+        notas = [[10.0, 10.5, 60, 0.7], [11.0, 12.0, 62, 0.7], [17.0, 18.0, 64, 0.7]]
+        self.assertEqual(partituras.sin_voz(notas, 30.0), [(0.0, 10.0), (12.0, 17.0), (18.0, 30.0)])
+        self.assertEqual(partituras.sin_voz(notas, 20.0), [(0.0, 10.0), (12.0, 17.0)])       # menos de 4 s es un respiro
+        self.assertEqual(partituras.sin_voz([], 3.0), [])
+        tramos = [[0.5, 9.0], [12.5, 16.0]]
+        self.assertEqual(partituras.rotulos([[0.5, 1, 70, 0.5], *notas, [12.5, 13, 70, 0.5]], tramos),
+                         [(0.5, "Instrumental"), (10.0, "Voz"), (12.5, "Instrumental"), (17.0, "Voz")])
+        self.assertEqual(partituras.cantadas([[0.5, 1, 70, 0.5], *notas], tramos), notas)
+        self.assertEqual(partituras.cantadas([[0.5, 1, 70, 0.5]], tramos), [[0.5, 1, 70, 0.5]])
+
     def test_elegir_repeticiones(self):
         def elegir(musica, **k):   # una letra por compás; «.» no es igual a nada
             return partituras.elegir_repeticiones(len(musica), lambda i, j: musica[i] == musica[j] != ".", **k)
@@ -461,6 +525,9 @@ class Notacion(unittest.TestCase):
         self.assertEqual(elegir("ABCDxBCD"), [])                                # tiene que empezar igual
         self.assertEqual(elegir("ABCDEFGH12ABCDEFGH34ABCDEFGH"), [[0, 10, 10, [8, 9]], [0, 20, 8, []]])   # dos finales, y vuelve
         self.assertEqual(elegir("ABCDEFGH1234567ABCDEFGH89.....ABCDEFGH"), [[0, 15, 8, []], [0, 30, 8, []]])   # estribillo suelto
+        # Dos llamadas largas ahorran más que la 𝄆 𝄇 que las impediría (pasó en una canción real: 19 compases frente a 7)
+        self.assertEqual(elegir("..ABCDEFGHIJKL....." + "ABCDEFGHIJKL" + "EFGHIJKL"), [[2, 19, 12, []], [6, 31, 8, []]])
+        self.assertEqual(elegir("ABCDEFGH" * 4), [[0, 16, 16, []]])
         self.assertEqual(elegir("ABCDEFG1ABCDEFG2"), [[0, 8, 8, [7]]])           # la clásica 1.ª y 2.ª casilla
         self.assertEqual(elegir("ABCDABCD", sin_unir={5}), [])                  # no se esconde un cambio de tempo
         T = [[0.0, 120, ""]]

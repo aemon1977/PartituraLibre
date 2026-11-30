@@ -49,6 +49,7 @@ class PaginaPartituras(QWidget):
         self.notas, self.bpm, self.tarea, self._cargando = [], 120, None, False
         self.piano = False
         self.letra = []        # texto cantado bajo cada nota (paralela a self.notas)
+        self.instrumental = []     # trozos en que las notas son de los instrumentos (no llevan letra)
         self.repeticiones = None   # las guardadas con la partitura (None: sin buscar; se buscan al guardar)
         self.acordes = []      # [[segundo, raíz, tipo], …] de la canción, encima del pentagrama
         self.tempos = []       # [[segundo, bpm, indicación], …]: tempo inicial y sus cambios
@@ -116,6 +117,12 @@ class PaginaPartituras(QWidget):
         self.e_canto = tema.etiqueta("", "tenue")
         self.b_canto = tema.boton(f"Mejorar las notas de la voz: GAME ({canto.MB} MB)", self._bajar_canto,
                                   ayuda="Descarga opcional, solo para uso no comercial. Antes de descargar se muestran las condiciones")
+        self.con_instrumental = QCheckBox("Escribir también los instrumentos donde nadie canta")
+        self.con_instrumental.setChecked(config.cargar()["instrumental"])
+        self.con_instrumental.setToolTip("En la introducción, los solos y el final, escribe la línea más aguda de los instrumentos (aproximada).\n"
+                                         "Lleva el rótulo «Instrumental» y no lleva letra. Sin marcar, ahí solo hay silencios.")
+        self.con_instrumental.toggled.connect(self._guardar_con_instrumental)
+        v2.addWidget(self.con_instrumental)
         v2.addWidget(self.e_canto)
         v2.addWidget(self.b_canto)
         v2.addLayout(tema.fila(self.b_transcribir, self.b_cancelar, estirar=self.b_transcribir))
@@ -261,7 +268,8 @@ class PaginaPartituras(QWidget):
         self.plegar = QCheckBox("Repeticiones")
         self.plegar.setChecked(a["repeticiones"])
         self.plegar.setToolTip("Escribe una sola vez lo que se repite: entre barras de repetición si va seguido, o con una llamada\n"
-                               "a los compases ya escritos. Desmárcala para ver y corregir todas las notas. Solo cambia la hoja y el PDF.\n"
+                               "a los compases ya escritos. Varios compases seguidos en silencio se escriben como uno con su número.\n"
+                               "Desmárcala para ver y corregir todos los compases. Solo cambia la hoja y el PDF.\n"
                                "En las partituras anteriores a esta versión se buscan al pulsar «Guardar».")
         self.vista.plegar = self.plegar.isChecked()
         self.plegar.toggled.connect(self._plegar)
@@ -308,7 +316,10 @@ class PaginaPartituras(QWidget):
         self.b_compases = tema.boton("Ajustar compases", self.ajustar_compases,
                                      ayuda="Busca con una IA incluida en el programa (sin internet) el pulso de la canción y dónde empieza cada compás,\n"
                                            "y cambia el tempo y los acordes. Las notas y la letra no cambian. Las partituras nuevas ya salen así.")
-        pie = tema.herramientas(aviso, None, self.b_atajos, "|", self.clave, self.tonalidad, self.b_tempo, self.b_compases, "|",
+        self.b_instrumental = tema.boton("Añadir instrumentos", self.anadir_instrumental,
+                                         ayuda="En una canción, escribe la línea más aguda de los instrumentos donde nadie canta (introducción, solos…).\n"
+                                               "No cambia tus notas ni la letra, y se puede deshacer. Las canciones nuevas ya salen así.")
+        pie = tema.herramientas(aviso, None, self.b_atajos, "|", self.clave, self.tonalidad, self.b_tempo, self.b_compases, self.b_instrumental, "|",
                                 self.plegar, "|",
                                 tema.boton("−", lambda: self._zoom(-10), ayuda="Más pequeña en la hoja: caben más compases por página (menos papel)"),
                                 self.e_zoom,
@@ -362,7 +373,7 @@ class PaginaPartituras(QWidget):
         self.con_letra.setEnabled(not analizando and letras.instalado(modelo))
         self._recargar_modelos_letra()
         self.modelo_letra.setEnabled(not analizando and self.modelo_letra.count() > 0)
-        for w in (self.modelo_letra, self.e_modelo_letra, self.e_canto):
+        for w in (self.modelo_letra, self.e_modelo_letra, self.con_instrumental, self.e_canto):
             w.setVisible(self.con_letra.isChecked())
         self.e_canto.setText("Notas de la voz con " + ("GAME." if canto.instalado() else "Basic Pitch."))
         self.b_canto.setVisible(self.con_letra.isChecked() and not canto.instalado())
@@ -404,6 +415,7 @@ class PaginaPartituras(QWidget):
             if letras.instalado(modelo) else f"Primero descarga el modelo de voz «{modelo}» en la sección Letras")
         self.b_regenerar.setEnabled(hay and bool(self.notas))
         self.b_tempo.setEnabled(hay and bool(self.notas))
+        self.b_instrumental.setEnabled(hay and audio and not grabando and any(self.letra) and not self.instrumental)
         self.b_compases.setEnabled(hay and bool(self.notas) and audio and not grabando)
         self.b_pdf.setEnabled(hay and bool(self.notas))
         self.b_midi.setEnabled(guardada)
@@ -459,7 +471,7 @@ class PaginaPartituras(QWidget):
         if grabando and not self._grababa:      # empieza una toma: lienzo en blanco y motor en marcha
             self._hubo_vivo = self.en_vivo.isChecked() and lanzar.instalado("partituras")
             self.proyecto = self.version = None
-            self._ultima, self.letra, self.acordes, self.tempos, self.repeticiones = {}, [], [], [], None
+            self._ultima, self.letra, self.acordes, self.tempos, self.repeticiones, self.instrumental = {}, [], [], [], None, []
             self._poner_notas([], 120)
             self.e_toma.setText("Grabando una toma nueva…")
             self.e_estado.setText("Preparando el borrador en vivo: las primeras notas tardan unos segundos." if self._hubo_vivo else "")
@@ -505,7 +517,7 @@ class PaginaPartituras(QWidget):
         if versiones:
             self._mostrar(versiones[-1])
         else:
-            self.letra, self.acordes, self.tempos, self.piano, self.repeticiones = [], [], [], False, None
+            self.letra, self.acordes, self.tempos, self.piano, self.repeticiones, self.instrumental = [], [], [], False, None, []
             if not d.get("audio"):
                 self.version = {}             # partitura escrita a mano que aún no se ha guardado: se puede editar
             self._poner_notas([], 120)
@@ -534,6 +546,11 @@ class PaginaPartituras(QWidget):
         a["con_letra"] = si
         config.guardar(a)
         self._botones()
+
+    def _guardar_con_instrumental(self, si):
+        a = config.cargar()
+        a["instrumental"] = si
+        config.guardar(a)
 
     def _recargar_modelos_letra(self):
         """Lista los modelos de voz descargados; recuerda el elegido y, si no hay, propone el más preciso."""
@@ -583,7 +600,7 @@ class PaginaPartituras(QWidget):
                         return self._botones()
                     orden["hasta"] = self._hasta
                 if palabras and voz.is_file():   # canción: la melodía se saca de la voz aislada, no de la mezcla
-                    orden.update(audio=str(voz), melodia=True)
+                    orden.update(audio=str(voz), melodia=True, instrumental=self.con_instrumental.isChecked())
                     return self._lanzar(orden, "Paso 2 de 2 · Escribiendo la melodía de la voz…", seguir=True)
                 voz.unlink(missing_ok=True)      # sin nada cantado no es una canción: notas de todo el audio
                 self._sin_letra = "No se oye letra cantada: las notas salen de todo el audio, como en una pieza instrumental."
@@ -597,7 +614,9 @@ class PaginaPartituras(QWidget):
             self.barra.setValue(1000 if palabras else 0)
             if palabras:
                 self._recordar()
-                self.letra = partituras.asignar_letra(self.notas, palabras)
+                suyas = self._cantadas()
+                puesta = dict(zip(suyas, partituras.asignar_letra([self.notas[i] for i in suyas], palabras)))
+                self.letra = [puesta.get(i, "") for i in range(len(self.notas))]
                 self._poner_notas(self.notas, self.bpm, self.tabla.currentRow())
                 con = sum(bool(t) for t in self.letra)
                 self.e_estado.setText(f"Letra colocada bajo {con} nota(s). Corrígela si hace falta y pulsa «Guardar» "
@@ -612,11 +631,15 @@ class PaginaPartituras(QWidget):
         tema.descarga_con_dialogo(self, "Descargar GAME (notas de la voz)", canto.DETALLE, canto.descargar,
                                   lambda ok: (self._botones(), self.cambio.emit()))
 
+    def _cantadas(self):
+        """Las notas (por su número) que no son de los instrumentos."""
+        return [i for i, n in enumerate(self.notas) if not partituras.es_instrumental(n[0], self.instrumental)]
+
     def _ias(self):
         """«Notas: GAME · Compases: Beat This!»: con qué se hizo la partitura abierta."""
         if not self.version or not self.notas or not self._audio():
             return ""
-        ajustados = self._tempos()[0][0] < 0   # solo los de Beat This! empiezan antes del segundo 0
+        ajustados = self._tempos()[0][0] != 0   # solo los de Beat This! no empiezan justo en el segundo 0
         return "  ·  ".join(([f"Notas: {self.version['ia']}"] if self.version.get("ia") else [])
                             + [f"Compases: {'Beat This!' if ajustados else 'sin Beat This!'}"])
 
@@ -781,10 +804,11 @@ class PaginaPartituras(QWidget):
         if d.exec() != QDialog.Accepted:
             return
         desde = fila if desde_elegida.isChecked() and fila >= 0 else 0
-        asignadas, sobran = partituras.repartir_texto(texto.toPlainText(), len(self.notas), desde)
+        suyas = [i for i in self._cantadas() if i >= desde]   # las notas de los instrumentos no llevan letra
+        asignadas, sobran = partituras.repartir_texto(texto.toPlainText(), len(suyas))
         self._recordar()
-        self.letra = (self.letra[:desde] if desde else []) + asignadas
-        self.letra += [""] * (len(self.notas) - len(self.letra))
+        puesta = dict(zip(suyas, asignadas))
+        self.letra = [t if i < desde else puesta.get(i, "") for i, t in enumerate(self.letra)]
         self._poner_notas(self.notas, self.bpm, desde)
         self.e_estado.setText(f"Letra puesta bajo {len(asignadas)} nota(s)"
                               + (f"; sobraban {sobran} sílaba(s), escritas juntas en la última." if sobran else ".")
@@ -851,7 +875,7 @@ class PaginaPartituras(QWidget):
         edicion = rutas.TEMP / "edicion.notas.json"
         rutas.TEMP.mkdir(exist_ok=True)
         partituras.guardar_notas(edicion, self.tempo.value() or self.bpm, self.notas, self.letra, self.acordes, self._tempos(), self.piano,
-                                partituras.repeticiones_validas(self.repeticiones, self._tempos()))
+                                partituras.repeticiones_validas(self.repeticiones, self._tempos()), self.instrumental)
         voces = sorted(self.proyecto.glob("voz aislada*.wav"), key=lambda f: f.stat().st_mtime)
         sobre = self.version["notas"][:-len(".notas.json")] if self.version and self.version.get("notas") else None
         self._lanzar({"cmd": "regenerar", "cancion": str(self._audio() or ""), "voz": str(voces[-1]) if voces else "", "notas": str(edicion), "carpeta": str(self.proyecto), "sobre": sobre,
@@ -860,7 +884,14 @@ class PaginaPartituras(QWidget):
     def ajustar_compases(self):
         armadura = self.tonalidad.currentData()
         self._lanzar({"cmd": "compases", "cancion": str(self._audio()), "acordes": bool(self.acordes),
-                      "armadura": partituras.tonalidad(self.notas)[0] if armadura is None else armadura}, "Buscando el pulso y los compases…")
+                      "armadura": partituras.tonalidad(partituras.cantadas(self.notas, self.instrumental))[0] if armadura is None else armadura}, "Buscando el pulso y los compases…")
+
+    def anadir_instrumental(self):
+        edicion = rutas.TEMP / "edicion.notas.json"
+        rutas.TEMP.mkdir(exist_ok=True)
+        partituras.guardar_notas(edicion, self.bpm, self.notas)
+        self._lanzar({"cmd": "instrumental", "cancion": str(self._audio()), "notas": str(edicion)},
+                     "Buscando los instrumentos donde nadie canta…")
 
     def cancelar(self):
         """La primera vez, para y conserva lo hecho; la segunda, cancela del todo."""
@@ -888,6 +919,17 @@ class PaginaPartituras(QWidget):
         r = self._resultado
         if cancelada:
             self.e_estado.setText("Análisis cancelado. El audio original se conserva.")
+        elif r and r["t"] == "fin" and "nuevas" in r:   # «Añadir instrumentos»: se puede deshacer y se guarda cuando se quiera
+            self.barra.setValue(1000)
+            if carpeta == self.proyecto:
+                self._recordar()
+                filas = sorted([(list(n), t) for n, t in zip(self.notas, self.letra)] + [(n, "") for n in r["nuevas"]], key=lambda f: f[0][0])
+                self.letra, self.instrumental = [t for _, t in filas], r["instrumental"]
+                if self.repeticiones:   # se buscaron sin estas notas
+                    self.repeticiones = None
+                self._poner_notas([n for n, _ in filas], self.bpm)
+                self.e_estado.setText(f"Añadidas {len(r['nuevas'])} notas de los instrumentos donde nadie canta (aproximadas: revísalas). "
+                                      "Tus notas y la letra no han cambiado. Pulsa «Guardar» para conservarlas, o deshaz para quitarlas.")
         elif r and r["t"] == "fin" and "tempos" in r:   # «Ajustar compases»: las notas no cambian y se guarda cuando se quiera
             self.barra.setValue(1000)
             if carpeta == self.proyecto:
@@ -940,6 +982,7 @@ class PaginaPartituras(QWidget):
         self.tempos = partituras.leer_tempos(self.proyecto / version["notas"])
         self.piano = partituras.leer_piano(self.proyecto / version["notas"])
         self.repeticiones = partituras.leer_repeticiones(self.proyecto / version["notas"])
+        self.instrumental = partituras.leer_instrumental(self.proyecto / version["notas"])
         self._poner_notas(notas, bpm)
 
     def _poner_notas(self, notas, bpm, sel=-1):
@@ -1000,7 +1043,7 @@ class PaginaPartituras(QWidget):
         titulo = self.proyecto.name if self.proyecto else ""
         self.vista.poner(self.notas, sel, self.tempo.value() or self.bpm, self.clave.currentData(), self.nombres.isChecked(), self.letra,
                          titulo, self.tonalidad.currentData(), self.acordes, self._tempos(), self.piano,
-                         partituras.repeticiones_validas(self.repeticiones, self._tempos()))
+                         partituras.repeticiones_validas(self.repeticiones, self._tempos()), self.instrumental)
         if sel >= 0:  # la nota elegida queda a la vista en la partitura
             r = self.vista.rect_de(sel)
             self.rollo.ensureVisible(r.center().x(), r.center().y(), 40, r.height() // 2 + 10)
@@ -1252,7 +1295,7 @@ class PaginaPartituras(QWidget):
     def _recordar(self):
         """Guarda el estado antes de un cambio, para poder deshacerlo."""
         self._marcar_cambios()
-        self._hist.append(([list(n) for n in self.notas], list(self.letra), self.repeticiones))
+        self._hist.append(([list(n) for n in self.notas], list(self.letra), self.repeticiones, self.instrumental))
         if not self._audio():     # sin audio salen de las notas escritas: se vuelven a buscar al guardar
             self.repeticiones = None
         del self._hist[:-200]
@@ -1261,8 +1304,8 @@ class PaginaPartituras(QWidget):
     def _deshacer(self, rehacer=False):
         origen, destino = (self._rehechos, self._hist) if rehacer else (self._hist, self._rehechos)
         if origen and self.b_anadir.isEnabled():
-            destino.append(([list(n) for n in self.notas], list(self.letra), self.repeticiones))
-            notas, self.letra, self.repeticiones = origen.pop()
+            destino.append(([list(n) for n in self.notas], list(self.letra), self.repeticiones, self.instrumental))
+            notas, self.letra, self.repeticiones, self.instrumental = origen.pop()
             self._poner_notas(notas, self.bpm, min(self.tabla.currentRow(), len(notas) - 1))
 
     def _insertar(self, tras, tono):
@@ -1277,6 +1320,9 @@ class PaginaPartituras(QWidget):
                 if self.repeticiones:         # las notas ya no van con el audio: se escriben todas
                     self.repeticiones = {**self.repeticiones, "tramos": []}
                 n[0], n[1] = n[0] + dur + self._espera, n[1] + dur + self._espera
+        corre = dur + self._espera
+        self.instrumental = [[a + corre, b + corre] if a >= inicio - 1e-6 else [a, b + corre] if b > inicio + 1e-6 else [a, b]
+                             for a, b in self.instrumental]
         self._espera = 0.0
         self.notas.insert(tras + 1, [inicio, inicio + dur, tono, 0.7])
         self.letra.insert(tras + 1, "")

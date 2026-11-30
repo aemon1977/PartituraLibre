@@ -73,6 +73,70 @@ def legato(linea):
     return linea
 
 
+# Canciones: donde nadie canta se escribe la línea más aguda de los instrumentos (una introducción, un solo…), y se
+# guarda en qué trozos es instrumental ([[segundo inicial, segundo final], …]) para no ponerles letra.
+SIN_VOZ_S = 4.0       # hueco sin voz a partir del cual se escriben los instrumentos (menos es un respiro)
+REGISTRO = 7          # semitonos por debajo de la línea aguda de alrededor en los que una nota aún es de ella
+
+
+def sin_voz(notas, hasta):
+    """Huecos [(inicio, fin), …] de al menos SIN_VOZ_S entre las notas cantadas, también al principio y al final."""
+    salida, t = [], 0.0
+    for a, b in [*sorted(n[:2] for n in notas), (hasta, hasta)]:
+        if a - t >= SIN_VOZ_S:
+            salida.append((t, a))
+        t = max(t, b)
+    return salida
+
+
+def linea_aguda(notas):
+    """La melodía de varios instrumentos a la vez, aproximada: la línea más aguda. Se quitan los armónicos de otra
+    nota (parecen la más aguda), las que suenan casi siempre debajo de otra y las sueltas muy por debajo de la línea
+    (el acompañamiento, cuando ella calla)."""
+    juntas = lambda n, o: max(0.0, min(n[1], o[1]) - max(n[0], o[0])) / max(n[1] - n[0], 1e-6)
+    notas = [n for n in notas if not any(n[2] - o[2] in ARMONICOS and n[3] < 0.75 * o[3] and juntas(n, o) >= 0.8 for o in notas)]
+    notas, agudas = sorted(notas, key=lambda n: (n[0], -n[2])), []
+    for n in notas:
+        tapada = sum(min(n[1], o[1]) - max(n[0], o[0]) for o in notas
+                     if o[2] > n[2] and o[0] < n[1] and o[1] > n[0] and o[3] >= 0.6 * n[3])
+        if tapada < 0.5 * (n[1] - n[0]):
+            agudas.append(list(n))
+    linea = []
+    for n in agudas:
+        cerca = sorted(o[2] for o in agudas if abs(o[0] - n[0]) < 4)
+        if n[2] < cerca[len(cerca) // 2] - REGISTRO:
+            continue
+        if linea and n[0] < linea[-1][1]:
+            if n[0] - linea[-1][0] < CORTE_S:         # casi a la vez: se queda la más aguda
+                if n[2] > linea[-1][2]:
+                    linea[-1] = n
+                continue
+            linea[-1][1] = n[0]
+        linea.append(n)
+    return legato(linea)
+
+
+def es_instrumental(t, tramos):
+    return any(a - 0.01 <= t < b for a, b in tramos)
+
+
+def rotulos(notas, tramos):
+    """[(segundo, «Instrumental» o «Voz»), …]: dónde empieza cada trozo instrumental y dónde vuelve la voz."""
+    salida = []
+    for a, b in sorted(tramos):
+        salida.append((a, "Instrumental"))
+        vuelve = min((n[0] for n in notas if n[0] >= b - 0.01 and not es_instrumental(n[0], tramos)), default=None)
+        if vuelve is not None and not any(b <= c < vuelve for c, _ in tramos):
+            salida.append((vuelve, "Voz"))
+    return salida
+
+
+def cantadas(notas, tramos):
+    """Las notas de la voz: de ellas salen la tonalidad y la clave (un acompañamiento que insiste en dos o tres notas
+    las cambiaría). Si no hay ninguna, todas."""
+    return [n for n in notas if not es_instrumental(n[0], tramos)] or notas
+
+
 SALTO_S = 0.7         # una palabra puede tomar notas libres que empiecen hasta esto después de su final
 DURACION_MAX_S = 2.0  # con el canto el reconocedor adelanta el principio de las palabras: se recorta a esto
 
@@ -308,10 +372,12 @@ def midi_de(pos, clave):
 
 # Tempo: [[segundo, pulsos/min, indicación], …], ordenado y empezando en 0. La indicación vacía se escribe
 # sola según la velocidad. Los cambios empiezan siempre al principio de un compás. El primero está en el segundo
-# en que empieza el primer compás: 0 o, si los compases se han ajustado a la música, algo antes. Con indicación
+# en que empieza el primer compás: 0 o, si los compases se han ajustado a la música, algo antes (o hasta ORIGEN_S
+# después: lo que suene antes va al principio del primero). Con indicación
 # None es un ajuste fino de quien toca (no es un cambio de tempo): mueve los compases, pero no se escribe.
 INDICACIONES = [(40, "Grave"), (60, "Largo"), (66, "Larghetto"), (76, "Adagio"), (108, "Andante"), (120, "Moderato"),
                 (156, "Allegro"), (176, "Vivace"), (200, "Presto"), (10**6, "Prestissimo")]
+ORIGEN_S = 0.3        # si el primer compás suena antes de esto, empieza ahí: no hace falta uno casi vacío delante
 CAMBIO_TEMPO = 0.04   # un cambio de menos del 4 % es la oscilación normal de quien toca, no un cambio de tempo
 SECCION_TEMPO_S = 15  # el tempo se mide por tramos de esta duración
 
@@ -341,7 +407,7 @@ def leer_marca(texto, bpm):
 def tempos_de(bpm, tempos=None):
     """Lista de tempos completa: sin cambios, un solo tempo; con `bpm`, ese manda al principio."""
     tempos = sorted([list(t) + [""] * (3 - len(t)) for t in (tempos or [])], key=lambda t: t[0])
-    if not tempos or tempos[0][0] > 0:
+    if not tempos or tempos[0][0] > ORIGEN_S:
         tempos.insert(0, [0.0, bpm, ""])
     tempos[0][1] = bpm or tempos[0][1]
     return tempos
@@ -355,7 +421,7 @@ def negras_en(t, tempos):
             break
         q += (ti - t0) * bpm / 60
         t0, bpm = ti, b
-    return q + (t - t0) * bpm / 60
+    return max(0.0, q + (t - t0) * bpm / 60)
 
 
 def segundos_en(q, tempos):
@@ -483,9 +549,7 @@ def _rejilla_fija(pulsos, primeros):
     votos = [round((t - origen) / medio) % 8 for t in primeros]
     fase = max(range(8), key=votos.count)
     inicio = origen + fase * medio
-    inicio -= max(0, math.ceil(inicio / (8 * medio) - 1e-9)) * 8 * medio   # compases enteros hasta el principio
-    while inicio + 8 * medio <= 0:
-        inicio += 8 * medio
+    inicio = ORIGEN_S - (ORIGEN_S - inicio) % (8 * medio)   # el compás en que empieza el audio
     bpm = round(60 / mejor, 6)
     return [[round(inicio, 4), bpm, ""]] if 20 <= bpm <= 300 and votos.count(fase) >= 0.6 * len(votos) else None
 
@@ -545,7 +609,7 @@ def _rejilla_variable(pulsos, primeros):
             k = siguiente
             nudos.append(marcas[k])
     paso = (nudos[1][1] - nudos[0][1]) / (nudos[1][0] - nudos[0][0])
-    while nudos[0][1] > 0:                            # compases enteros hasta el principio del audio
+    while nudos[0][1] > ORIGEN_S:                     # compases enteros hasta el principio del audio
         nudos[0] = (nudos[0][0] - 4, nudos[0][1] - 4 * paso)
     nudos = [(n, round(t, 4)) for n, t in nudos]
     tempos, escrito = [], None
@@ -633,29 +697,32 @@ def elegir_repeticiones(total, igual, sin_unir=()):
             comunes = grupos(set(range(n)) - set(distintos))
             if n - len(distintos) >= MIN_SEGUIDOS and len(distintos) <= n // 4 and min(map(len, comunes)) >= 2:
                 seguidas.append((n - len(distintos), -len(distintos), -a, [a, a + n, n, distintos]))
-    elegidas, escritos, quitados = [], set(), set()   # compases de las elegidas: origen y destino
-    for *_, r in sorted(seguidas, key=lambda s: s[:3], reverse=True):
-        suyos = set(range(r[0], r[0] + 2 * r[2]))
-        if not suyos & (escritos | quitados):
-            elegidas.append(r)
-            escritos |= set(range(r[0], r[0] + r[2])) - {r[0] + k for k in r[3]}   # lo común, que sirve de origen a una llamada
-            quitados |= suyos - escritos
-    origenes = set()
-    while True:                                       # llamadas a algo ya escrito, la más larga primero
+    # Compases que no se pueden volver a usar: los comunes de una 𝄆 𝄇 (sí sirven de origen a una llamada), los que no
+    # se escriben o cambian en la 2.ª vez, y los que son origen de una llamada.
+    elegidas, escritos, quitados, origenes = [], set(), set(), set()
+    while True:                                       # cada vez, la que más compases ahorra; si empatan, 𝄆 𝄇
         mejor = None
+        for ahorro, *desempate, r in seguidas:
+            if not set(range(r[0], r[0] + 2 * r[2])) & (escritos | quitados | origenes):
+                mejor = max(mejor or ((0,), None), ((ahorro, 1, *desempate), r), key=lambda m: m[0])
         for a in range(total):
             for b in iguales[a]:
-                n = 0
-                while (b + n < total and a + n < b and b + n in iguales[a + n] and a + n not in quitados
+                n = 0                                 # sin llegar a b: seguidas son las de arriba, y se dibujan con 𝄆 𝄇
+                while (b + n < total and a + n + 1 < b and b + n in iguales[a + n] and a + n not in quitados
                        and b + n not in escritos | quitados | origenes and (not n or (a + n in escritos) == (a in escritos))):
                     n += 1
-                if n >= MIN_LLAMADA and (mejor is None or n > mejor[2]):
-                    mejor = [a, b, n, []]
+                if n >= MIN_LLAMADA:                  # la llamada ocupa un compás
+                    mejor = max(mejor or ((0,), None), ((n - 1, 0, 0, -a), [a, b, n, []]), key=lambda m: m[0])
         if mejor is None:
             return sorted(elegidas, key=lambda r: r[1])
-        elegidas.append(mejor)
-        origenes |= set(range(mejor[0], mejor[0] + mejor[2]))
-        quitados |= set(range(mejor[1], mejor[1] + mejor[2]))
+        a, b, n, distintos = mejor[1]
+        elegidas.append(mejor[1])
+        if b == a + n:
+            escritos |= set(range(a, b)) - {a + k for k in distintos}
+            quitados |= {a + k for k in distintos} | set(range(b, b + n))
+        else:
+            origenes |= set(range(a, a + n))
+            quitados |= set(range(b, b + n))
 
 
 def repeticiones_escritas(notas, tempos, letra=()):
@@ -812,12 +879,17 @@ def repeticiones_validas(guardadas, tempos):
     return guardadas["tramos"] if guardadas and guardadas["tempos"] == [list(t[:2]) for t in tempos] else None
 
 
+def leer_instrumental(ruta):
+    """Trozos en los que las notas son de los instrumentos y no de la voz: [[inicio, fin], …]"""
+    return json.loads(Path(ruta).read_text(encoding="utf-8")).get("instrumental") or []
+
+
 def leer_piano(ruta):
     """Si la versión debe mostrarse como piano en dos pentagramas."""
     return bool(json.loads(Path(ruta).read_text(encoding="utf-8")).get("piano", False))
 
 
-def guardar_notas(ruta, bpm, notas, letra=(), acordes=(), tempos=(), piano=False, repeticiones=None):
+def guardar_notas(ruta, bpm, notas, letra=(), acordes=(), tempos=(), piano=False, repeticiones=None, instrumental=()):
     letra = list(letra) + [""] * (len(notas) - len(letra))
     filas = sorted(([round(float(a), 4), round(float(b), 4), int(t), float(v)], letra[i]) for i, (a, b, t, v) in enumerate(notas))
     datos = {"bpm": bpm, "notas": [f[0] for f in filas]}
@@ -829,6 +901,8 @@ def guardar_notas(ruta, bpm, notas, letra=(), acordes=(), tempos=(), piano=False
         datos["tempos"] = [list(t) for t in tempos]
     if piano:
         datos["piano"] = True
+    if instrumental:
+        datos["instrumental"] = [[round(a, 4), round(b, 4)] for a, b in instrumental]
     if repeticiones is not None:   # [] también se guarda: ya se buscaron y no hay
         datos["repeticiones"] = {"tempos": [list(t[:2]) for t in tempos_de(bpm, tempos)], "tramos": repeticiones}
     Path(ruta).write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")
