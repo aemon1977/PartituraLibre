@@ -183,6 +183,35 @@ class Flujo(Aislada):
             self.assertEqual(cantado, letra)                          # ni una sílaba perdida, y en su orden
             self.assertFalse(list(self.dir.glob("*.parcial")))
 
+    def test_repeticiones_por_el_sonido_solo_si_tambien_se_repite_la_melodia(self):
+        """Con los mismos acordes, solo se une lo que se canta igual; y sin la voz aislada de una canción, nada."""
+        import numpy as np
+        import soundfile as sf
+        sr, acordes = 22050, [(48, 52, 55), (45, 48, 52), (41, 45, 48), (43, 47, 50), (50, 53, 57), (52, 55, 59), (45, 48, 52), (43, 47, 50)]
+
+        def tocar(tonos, dura, fuerza):
+            t = np.arange(int(sr * dura)) / sr
+            return sum(np.sin(2 * np.pi * 440 * 2 ** ((m + 12 * h - 69) / 12) * t) / (h + 1) for m in tonos for h in (0, 1)) * fuerza * np.minimum(1, (dura - t) * 20)
+        estrofa = [72, 74, 76, 79, 77, 76, 74, 71] * 2 + [69, 72, 76, 74, 72, 71, 69, 67] * 2
+        distinta = [67, 69, 69, 65, 64, 62, 60, 64] * 2 + [65, 67, 60, 59, 65, 64, 62, 60] * 2
+        for otra, esperada in ((estrofa, [[0, 8, 8, []]]), (distinta, [])):
+            tonos = estrofa + otra
+            base = np.concatenate([tocar(a, 2, 0.05) for a in acordes] * 2)                     # 16 compases a 120
+            voz = np.concatenate([tocar([m], 0.5, 0.2) for m in tonos])
+            sf.write(self.dir / "voz.wav", voz, sr)
+            sf.write(self.dir / "mezcla.wav", base + voz, sr)
+            # las notas detectadas de la segunda vez no salen iguales: no es lo que se compara
+            notas = [[k * 0.5 + (0.12 if k >= 32 and k % 3 == 0 else 0), k * 0.5 + 0.45, m + (k >= 32 and k % 4 == 1), 0.7] for k, m in enumerate(tonos)]
+            partituras.guardar_notas(self.dir / "r.json", 120, notas, ["la"] * len(notas))
+            orden = {"cmd": "regenerar", "notas": str(self.dir / "r.json"), "carpeta": str(self.dir), "cancion": str(self.dir / "mezcla.wav")}
+            eventos, codigo = ejecutar({**orden, "nombre": "r", "voz": str(self.dir / "voz.wav")})
+            self.assertEqual(codigo, 0, eventos)
+            guardadas = partituras.leer_repeticiones(self.dir / eventos[-1]["notas"])
+            self.assertEqual(partituras.repeticiones_validas(guardadas, [[0.0, 120, ""]]), esperada)
+            self.assertIsNone(partituras.repeticiones_validas(guardadas, [[0.0, 100, ""]]))      # a otro tempo, otros compases
+        eventos, _ = ejecutar({**orden, "nombre": "sin"})
+        self.assertIsNone(partituras.leer_repeticiones(self.dir / eventos[-1]["notas"]))         # sin buscar: se hará cuando se pueda
+
     def test_ritmos_irregulares_no_generan_tresillos(self):
         """Regresión: los tresillos que deducía la conversión hacían que MuseScore se cerrase al abrir el archivo."""
         notas = [[i / 3 * 0.5, (i + 1) / 3 * 0.5, 60 + i % 5, 0.7] for i in range(24)] + [[4.1, 4.37, 72, 0.7], [4.43, 5.0, 74, 0.7]]
@@ -333,6 +362,28 @@ class Notacion(unittest.TestCase):
         self.assertEqual(partituras.compas(4.0, 60), 1)
         for fig in partituras.NEGRAS:                            # ida y vuelta figura <-> segundos
             self.assertEqual(partituras.figura(partituras.segundos_de(fig, 96), 96), fig)
+
+    def test_elegir_repeticiones(self):
+        def elegir(musica, **k):   # una letra por compás; «.» no es igual a nada
+            return partituras.elegir_repeticiones(len(musica), lambda i, j: musica[i] == musica[j] != ".", **k)
+        self.assertEqual(elegir("xABCDABCDy"), [[1, 5, 4, []]])
+        self.assertEqual(elegir("ABCABC"), [])                                  # ahorra poco
+        self.assertEqual(elegir("ABCDEFGHABxDEFGH"), [[0, 8, 8, [2]]])           # un compás distinto: 1.ª y 2.ª vez
+        self.assertEqual(elegir("ABCDEFGHAxyzEFGH"), [])                        # demasiados distintos
+        self.assertEqual(elegir("ABCDxBCD"), [])                                # tiene que empezar igual
+        self.assertEqual(elegir("ABCDEFGH12ABCDEFGH34ABCDEFGH"), [[0, 10, 10, [8, 9]], [0, 20, 8, []]])   # dos finales, y vuelve
+        self.assertEqual(elegir("ABCDEFGH1234567ABCDEFGH89.....ABCDEFGH"), [[0, 15, 8, []], [0, 30, 8, []]])   # estribillo suelto
+        self.assertEqual(elegir("ABCDEFG1ABCDEFG2"), [[0, 8, 8, [7]]])           # la clásica 1.ª y 2.ª casilla
+        self.assertEqual(elegir("ABCDABCD", sin_unir={5}), [])                  # no se esconde un cambio de tempo
+        T = [[0.0, 120, ""]]
+        frase = lambda t0, tono=60: [[t0 + k * 0.5, t0 + k * 0.5 + 0.5, 60 + k % 7, 0.7] for k in range(15)] + [[t0 + 7.5, t0 + 8, tono, 0.7]]
+        self.assertEqual(partituras.repeticiones_escritas(frase(0) + frase(8), T), [[0, 4, 4, []]])
+        self.assertEqual(partituras.repeticiones_escritas(frase(0) + frase(8, 61), T), [])         # a mano, ni una nota distinta
+        self.assertEqual(partituras.repeticiones_escritas([], T), [])
+        self.assertTrue(partituras.misma_letra(["me ", "o-", "freces ", "dinero"], ["no ", "o", "freces ", "dinero"]))
+        self.assertFalse(partituras.misma_letra(["1 ", "2 ", "3"], ["4 ", "5 ", "6"]))
+        self.assertFalse(partituras.misma_letra(["Quién se puede reír"], ["sé que tú me quieres"]))
+        self.assertTrue(partituras.misma_letra(["algo"], []))                   # sin letra que escribir
 
     def test_posicion_y_nota_son_inversas_y_los_silencios_llenan_el_hueco(self):
         for clave in partituras.CLAVES:

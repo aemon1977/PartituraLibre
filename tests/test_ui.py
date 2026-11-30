@@ -830,7 +830,7 @@ class Interfaz(Aislada):
                 self.assertEqual(set(tiempos.values()), {4.0})
                 self.assertEqual(len(tiempos), (piezas[-1]["compas"] + 1) * (2 if piano else 1))   # sin saltarse ninguno
                 self.assertEqual({i for p in piezas for i in p["col"]}, set(range(len(notas))))     # ni perder notas
-                barras = [[p["x"] - 14 * vista._z for p in s if p["barra"]] for s in vista.sistemas]
+                barras = [[p["x0"] for p in s if p["barra"]] for s in vista.sistemas]
                 ancho = max(s[-1]["x"] + s[-1]["ancho"] for s in vista.sistemas)
                 inicio = vista._papel.left() + (34 + 44 + abs(vista.armadura) * 9) * vista._z
                 for n in range(2, 9):      # todas las barras, en las divisiones de una misma cuadrícula
@@ -845,6 +845,55 @@ class Interfaz(Aislada):
                     for a, b in zip(s, s[1:]):
                         self.assertTrue(b["x"] > a["x"] or a["q"] == b["q"])
         vista.cambiar_zoom(1.0)
+
+    def test_las_repeticiones_se_escriben_una_vez_sin_perder_nada(self):
+        from partitura_libre.ui.pentagrama import Pentagrama
+        vista = Pentagrama()
+        vista.resize(1052, 800)
+        notas = [[k * 0.5, k * 0.5 + 0.5, 60 + k * 5 % 13, 0.7] for k in range(4 * 37)]
+        notas[4 * 18 - 1][1] += 1.0                                              # una ligada que sale de lo que no se escribe
+        letra = [f"a{k}" for k in range(len(notas))]
+        # desde 0: los compases 10–17 repiten los 2–9 (cambian el 5 y el 6) y, más adelante, los 28–35 llaman a los 18–25
+        seguida, llamada = [2, 10, 8, [3, 4]], [18, 28, 8, []]
+        for repeticiones in ([seguida], [llamada], [seguida, llamada]):
+            vista.poner(notas, bpm=120, letra=letra, repeticiones=repeticiones)
+            piezas = [p for s in vista.sistemas for p in s]
+            escritas = {i for p in piezas for i in p["col"]}
+            textos = " ".join([vista._cantado(p["col"]) for p in piezas if p["col"] and not p["ligada"]]
+                              + [t for p in piezas for t in p["versos"].values()]).split()
+            self.assertEqual(sorted(t for t in textos if t[0] == "a"), sorted(letra))            # todas las sílabas, una vez
+            self.assertEqual(len([p for p in piezas if p.get("llamada")]), llamada in repeticiones)
+            for a, b, n, distintos in repeticiones:
+                for k in range(n):
+                    suyas = range(4 * (b + k), 4 * (b + k) + 4)
+                    self.assertEqual(set(suyas) <= escritas, k in distintos)
+                    for i in suyas if k not in distintos else ():               # cada una, en su sitio de la primera vez
+                        self.assertEqual(vista._escrita(i), i - 4 * (b - a))
+                        self.assertEqual(vista.rect_de(i), vista.rect_de(i - 4 * (b - a)))
+                        aqui, alli = vista.lugar_de(notas[i][0] + 0.1), vista.lugar_de(notas[i][0] + 0.1 - 2 * (b - a))
+                        self.assertEqual(aqui[0], alli[0])
+                        self.assertAlmostEqual(aqui[1], alli[1], places=3)
+            tiempos = {}
+            for p in piezas:
+                if not p.get("llamada"):
+                    tiempos[p["compas"]] = tiempos.get(p["compas"], 0) + partituras.NEGRAS[p["fig"]] * (1.5 if p["puntillo"] else 1)
+            self.assertEqual(set(tiempos.values()), {4.0})
+            self.assertEqual(vista.exportar_pdf(self.dir / "r.pdf"), len(vista._hojas))
+            vista.grab()
+        orden = list(dict.fromkeys(p["compas"] for p in piezas))
+        self.assertEqual(orden, [0, 1, 2, 3, 4, 5, 6, 13, 14, 7, 8, 9] + list(range(18, 29)) + [36])
+        signos = {p["compas"]: p["signo"] for p in piezas if p.get("signo")}
+        self.assertTrue(signos[2]["abre"] and signos[9]["cierra"])
+        self.assertEqual([signos[k]["vez"] for k in (5, 6, 13, 14)], [1, 1, 2, 2])
+        vista.marcar_sonando(4 * 10)
+        self.assertEqual(vista.sonando, 4 * 2)
+        for plegar, insertar in ((False, False), (True, True)):                  # desmarcada o al introducir notas, se ve todo
+            vista.plegar_repeticiones(plegar)
+            vista.modo_insertar(insertar)
+            self.assertEqual({i for s in vista.sistemas for p in s for i in p["col"]}, set(range(len(notas))))
+        vista.modo_insertar(False)
+        vista.poner(notas[:40], bpm=120, repeticiones=[seguida])                 # ya no son los compases que se analizaron
+        self.assertEqual({i for s in vista.sistemas for p in s for i in p["col"]}, set(range(40)))
 
     def test_lector_pide_lo_que_falta_sin_descargar_solo(self):
         from partitura_libre import editor, lector

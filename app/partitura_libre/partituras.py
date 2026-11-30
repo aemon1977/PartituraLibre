@@ -438,6 +438,88 @@ def figuras(inicio, final, silencio=False, pulsos=4):
     return salida
 
 
+# Repeticiones: [a, b, n, distintos] = los n compases desde el b (desde 0) suenan como los n desde el a. Si van
+# seguidos (b = a + n) se escriben una vez entre 𝄆 y 𝄇, y los `distintos` (0 a n−1), dos veces (1.ª y 2.ª vez).
+# Si no, en lugar de los segundos va una llamada a los primeros. Ante la duda no se unen: solo cuesta papel.
+MIN_SEGUIDOS = 4       # compases que debe ahorrar una repetición entre 𝄆 y 𝄇
+MIN_LLAMADA = 8        # y los que debe tener un trozo para sustituirlo por una llamada
+LETRA_IGUAL = 0.85     # con un parecido menor, las dos letras son distintas y se escriben las dos
+
+
+def grupos(numeros):
+    """Números seguidos, juntos: [1, 2, 5] -> [[1, 2], [5]]."""
+    salida = []
+    for k in sorted(numeros):
+        if salida and k == salida[-1][-1] + 1:
+            salida[-1].append(k)
+        else:
+            salida.append([k])
+    return salida
+
+
+def elegir_repeticiones(total, igual, sin_unir=()):
+    """Repeticiones de una partitura de `total` compases, de la que más ahorra a la que menos y sin encimarse.
+    `igual(i, j)` dice si dos compases son la misma música; los de `sin_unir` (cambios de tempo) no se tocan."""
+    sin_unir = set(sin_unir)
+    iguales = [[j for j in range(total) if j > i and not {i, j} & sin_unir and igual(i, j)] for i in range(total)]
+    iguales = [set(f) for f in iguales]
+    seguidas = []
+    for n in range(MIN_SEGUIDOS, total // 2 + 1):
+        for a in range(total - 2 * n + 1):
+            if a + n not in iguales[a] or sin_unir & set(range(a, a + 2 * n)):
+                continue                              # empieza igual; el final puede cambiar (1.ª y 2.ª casilla)
+            distintos = [k for k in range(n) if a + n + k not in iguales[a + k]]
+            comunes = grupos(set(range(n)) - set(distintos))
+            if n - len(distintos) >= MIN_SEGUIDOS and len(distintos) <= n // 4 and min(map(len, comunes)) >= 2:
+                seguidas.append((n - len(distintos), -len(distintos), -a, [a, a + n, n, distintos]))
+    elegidas, escritos, quitados = [], set(), set()   # compases de las elegidas: origen y destino
+    for *_, r in sorted(seguidas, key=lambda s: s[:3], reverse=True):
+        suyos = set(range(r[0], r[0] + 2 * r[2]))
+        if not suyos & (escritos | quitados):
+            elegidas.append(r)
+            escritos |= set(range(r[0], r[0] + r[2])) - {r[0] + k for k in r[3]}   # lo común, que sirve de origen a una llamada
+            quitados |= suyos - escritos
+    origenes = set()
+    while True:                                       # llamadas a algo ya escrito, la más larga primero
+        mejor = None
+        for a in range(total):
+            for b in iguales[a]:
+                n = 0
+                while (b + n < total and a + n < b and b + n in iguales[a + n] and a + n not in quitados
+                       and b + n not in escritos | quitados | origenes and (not n or (a + n in escritos) == (a in escritos))):
+                    n += 1
+                if n >= MIN_LLAMADA and (mejor is None or n > mejor[2]):
+                    mejor = [a, b, n, []]
+        if mejor is None:
+            return sorted(elegidas, key=lambda r: r[1])
+        elegidas.append(mejor)
+        origenes |= set(range(mejor[0], mejor[0] + mejor[2]))
+        quitados |= set(range(mejor[1], mejor[1] + mejor[2]))
+
+
+def repeticiones_escritas(notas, tempos, letra=()):
+    """Repeticiones de una partitura sin audio (escrita a mano o importada): solo compases exactamente iguales."""
+    escrito = {}                                      # compás -> cada nota que suena en él: (desde, hasta, tono), sin recortar
+    for ini, fin, tono, _v in notas:
+        a, b = (round(negras_en(t, tempos) * 4) / 4 for t in (ini, fin))
+        for k in range(int(a // 4), int(-(-max(b, a + 0.25) // 4))):
+            escrito.setdefault(k, set()).add((max(a - 4 * k, -1), min(b - 4 * k, 5), tono))   # −1 y 5: viene de antes o sigue
+    total = max(escrito, default=-1) + 1
+    return elegir_repeticiones(total, lambda i, j: i in escrito and escrito[i] == escrito.get(j), compases_de_cambio(tempos))
+
+
+def compases_de_cambio(tempos):
+    return {int(round(negras_en(t[0], tempos)) // 4) for t in tempos[1:]}
+
+
+def misma_letra(una, otra):
+    """¿Es el mismo texto, salvo errores de reconocimiento? (listas de sílabas)"""
+    import difflib
+    limpio = lambda silabas_: [c for c in "".join(silabas_).lower() if c.isalnum()]
+    una, otra = limpio(una), limpio(otra)
+    return not otra or difflib.SequenceMatcher(None, una, otra, autojunk=False).ratio() >= LETRA_IGUAL
+
+
 def compas(inicio, bpm, pulsos=4):
     """Número de compás (desde 0) en el que cae un instante, con el inicio ajustado a la semicorchea."""
     return int(round(inicio * bpm / 60 * 4) / 4 // pulsos)
@@ -559,12 +641,22 @@ def leer_acordes(ruta):
     return json.loads(Path(ruta).read_text(encoding="utf-8")).get("acordes") or []
 
 
+def leer_repeticiones(ruta):
+    """Lo guardado sobre las repeticiones, o None si no se han buscado (ver `repeticiones_validas`)."""
+    return json.loads(Path(ruta).read_text(encoding="utf-8")).get("repeticiones")
+
+
+def repeticiones_validas(guardadas, tempos):
+    """Las repeticiones guardadas, o None si no hay o se buscaron con otros tempos (los compases serían otros)."""
+    return guardadas["tramos"] if guardadas and guardadas["tempos"] == [list(t[:2]) for t in tempos] else None
+
+
 def leer_piano(ruta):
     """Si la versión debe mostrarse como piano en dos pentagramas."""
     return bool(json.loads(Path(ruta).read_text(encoding="utf-8")).get("piano", False))
 
 
-def guardar_notas(ruta, bpm, notas, letra=(), acordes=(), tempos=(), piano=False):
+def guardar_notas(ruta, bpm, notas, letra=(), acordes=(), tempos=(), piano=False, repeticiones=None):
     letra = list(letra) + [""] * (len(notas) - len(letra))
     filas = sorted(([round(float(a), 4), round(float(b), 4), int(t), float(v)], letra[i]) for i, (a, b, t, v) in enumerate(notas))
     datos = {"bpm": bpm, "notas": [f[0] for f in filas]}
@@ -576,4 +668,6 @@ def guardar_notas(ruta, bpm, notas, letra=(), acordes=(), tempos=(), piano=False
         datos["tempos"] = [list(t) for t in tempos]
     if piano:
         datos["piano"] = True
+    if repeticiones is not None:   # [] también se guarda: ya se buscaron y no hay
+        datos["repeticiones"] = {"tempos": [list(t[:2]) for t in tempos_de(bpm, tempos)], "tramos": repeticiones}
     Path(ruta).write_text(json.dumps(datos, ensure_ascii=False), encoding="utf-8")

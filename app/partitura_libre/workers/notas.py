@@ -154,6 +154,65 @@ def detectar_tempos(audio, bpm):
     return partituras.cambios_de_tempo(valores, bpm)
 
 
+def detectar_repeticiones(audio, notas, tempos, voz=None):
+    """Partes de la canción que se repiten (ver partituras.elegir_repeticiones). Dos compases son iguales si lo son
+    los acordes Y el detalle de la mezcla Y la melodía: la de la voz aislada `voz`, o la de las notas si no hay
+    canto. Los acordes solos no bastan (dos estrofas pueden compartirlos y cantar otra cosa), y las notas
+    detectadas en una voz varían de una vez a otra. Se admite hasta una semicorchea de deriva."""
+    import librosa
+    import numpy as np
+    sr, salto = 22050, 1024
+    y, _ = librosa.load(audio, sr=sr, mono=True)
+    total = int(-(-partituras.negras_en(max(n[1] for n in notas), tempos) // 4))
+
+    def comparar(croma, partes, activo=None):
+        """Parecido (−1 a 1) entre cada par de compases; con `activo`, solo donde suenan los dos (y cuánto es)."""
+        pulsos = [[4 * k + 4 * (e + 0.5) / partes for e in range(partes)] for k in range(total)]
+
+        def trozos(deriva):
+            t = np.array([[partituras.segundos_en(q + deriva, tempos) for q in fila] for fila in pulsos])
+            i = (t * sr / salto).astype(int)
+            x = np.mean([croma[:, np.clip(i + o, 0, croma.shape[1] - 1)] for o in (-1, 0, 1)], axis=0)
+            x = x - x.mean(axis=0)
+            return x / (np.linalg.norm(x, axis=0) + 1e-9), None if activo is None else activo[np.clip(i, 0, len(activo) - 1)]
+        base, a0 = trozos(0)
+        mejor, juntos = np.full((total, total), -1.0), np.zeros((total, total))
+        for deriva in (-0.25, -0.125, 0, 0.125, 0.25):
+            otro, a1 = trozos(deriva)
+            s = np.einsum("cne,cme->nme", base, otro)
+            m = np.ones_like(s, bool) if activo is None else a0[:, None, :] & a1[None, :, :]
+            cuantos = m.sum(axis=2)
+            media = (s * m).sum(axis=2) / np.maximum(cuantos, 1)
+            gana = media > mejor
+            mejor, juntos = np.where(gana, media, mejor), np.where(gana, cuantos, juntos)
+        return mejor, juntos, None if activo is None else a0.sum(axis=1)
+
+    acordes = comparar(librosa.feature.chroma_cens(y=librosa.effects.harmonic(y), sr=sr, hop_length=salto, win_len_smooth=21), 8)[0]
+    detalle = comparar(np.sqrt(librosa.feature.chroma_cqt(y=y, sr=sr, hop_length=salto, norm=None)), 16)[0]
+    base = (acordes >= 0.65) & (detalle >= 0.6)   # dos compases cualesquiera de una canción rondan 0,28
+    if voz:
+        v, _ = librosa.load(voz, sr=sr, mono=True)
+        fuerza = librosa.feature.rms(y=v, hop_length=salto)[0]
+        melodia, juntos, canta = comparar(np.sqrt(librosa.feature.chroma_cqt(y=v, sr=sr, hop_length=salto, norm=None)), 16,
+                                          fuerza > 0.12 * np.percentile(fuerza, 95))
+
+        def misma_melodia(i, j):
+            mas = max(canta[i], canta[j])
+            return mas <= 4 or (juntos[i, j] >= max(3, 0.4 * mas) and melodia[i, j] >= 0.5)   # si solo canta en uno, no
+    else:
+        suena = [set() for _ in range(total)]            # (tono, semicorchea) que suenan en cada compás
+        for a, b, tono, _v in notas:
+            for s in range(round(partituras.negras_en(a, tempos) * 4), max(round(partituras.negras_en(b, tempos) * 4), 0)):
+                if s // 16 < total:
+                    suena[s // 16].add((tono, s % 16))
+
+        def misma_melodia(i, j):
+            cerca = lambda x, y: sum(any((t, s + d) in y for d in (-1, 0, 1)) for t, s in x)
+            return bool(suena[i] or suena[j]) and (cerca(suena[i], suena[j]) + cerca(suena[j], suena[i])) / (len(suena[i]) + len(suena[j])) >= 0.75
+    return partituras.elegir_repeticiones(total, lambda i, j: bool(base[i, j]) and bool(misma_melodia(i, j)),
+                                          partituras.compases_de_cambio(tempos))
+
+
 def estimar_bpm(x, sr):
     try:
         import librosa
@@ -172,7 +231,7 @@ def estimar_bpm(x, sr):
 
 
 def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra=(), armadura=None, acordes=(), tempos=None, piano=False,
-             sobre=None):
+             sobre=None, repeticiones=None):
     """Escribe nombre.notas.json, nombre.mid y nombre.musicxml sin pisar nada; con `sobre` (nombre base de una versión
     que ya existe), la reemplaza: así «Guardar» guarda sobre la misma partitura en vez de crear otra numerada.
     El MIDI suena como se tocó (segundos reales); el MusicXML lleva el mismo ritmo que se ve en la hoja (compases
@@ -278,11 +337,27 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
                            lyricIdentifier=NOMBRES_ID)
                 n.lyrics[-1].style.color = COLOR_NOMBRES   # en azul, para distinguirlos de la letra
     partitura.write("musicxml", fp=str(p_xml))
-    partituras.guardar_notas(p_notas, bpm, notas, letra, acordes, tempos, piano)
+    partituras.guardar_notas(p_notas, bpm, notas, letra, acordes, tempos, piano, repeticiones)
     for p, f in ((p_notas, f_notas), (p_mid, f_mid), (p_xml, f_xml)):
         reemplazar(p, f)
     return {"midi": f_mid.name, "musicxml": f_xml.name, "notas": f_notas.name, "bpm": bpm, "n": len(notas), "sobre": bool(sobre),
-            "con_letra": sum(bool(t) for t in letra), "acordes": len(acordes), "cambios_de_tempo": len(tempos) - 1}
+            "con_letra": sum(bool(t) for t in letra), "acordes": len(acordes), "cambios_de_tempo": len(tempos) - 1,
+            "repeticiones": len(repeticiones or ())}
+
+
+def buscar_repeticiones(notas, tempos, cantada, cancion=None, voz=None):
+    """Las repeticiones de la partitura. Con audio (`cancion`) se comparan los sonidos; una canción cantada necesita
+    además su voz aislada: sin ella no se puede saber si se canta la misma melodía (None: sin buscar)."""
+    if not cancion:
+        return partituras.repeticiones_escritas(notas, tempos)
+    if cantada and not voz:
+        return None
+    emitir("progreso", v=0.91, msg="Buscando las partes que se repiten")
+    try:
+        return detectar_repeticiones(cancion, notas, tempos, voz if cantada else None)
+    except Exception as e:   # sin repeticiones la partitura sigue siendo válida: solo ocupa más
+        print("No se pudieron buscar las repeticiones:", e)
+        return None
 
 
 def main():
@@ -331,9 +406,15 @@ def main():
             piano = bool(d.get("piano", False))
             acordes, parada, final = d.get("acordes") or [], False, 0
             tempos = partituras.tempos_de(bpm, d.get("tempos"))
+        repeticiones = partituras.repeticiones_validas(d.get("repeticiones"), tempos) if o["cmd"] == "regenerar" else None
+        if repeticiones is None:
+            transcribe = o["cmd"] == "transcribir"
+            repeticiones = buscar_repeticiones(notas, partituras.tempos_de(bpm, tempos), o.get("melodia") if transcribe else any(letra),
+                                               (o.get("acordes_de") or o["audio"]) if transcribe else o.get("cancion"),
+                                               o["audio"] if transcribe and o.get("melodia") else o.get("voz"))
         emitir("fin", **escribir(notas, bpm, o["carpeta"], o["nombre"], o.get("titulo", o["nombre"]),
                                  o.get("clave", ""), o.get("nombres", False), letra, o.get("armadura"), acordes, tempos, piano,
-                                 o.get("sobre") if o["cmd"] == "regenerar" else None),
+                                 o.get("sobre") if o["cmd"] == "regenerar" else None, repeticiones),
                **({"parada": True, "hasta": round(final, 1)} if parada else {}))
         return 0
     except Exception as e:
