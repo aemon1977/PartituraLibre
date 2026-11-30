@@ -10,7 +10,7 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QMenu, QSlider, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLineEdit, QProgressBar,
                                QProxyStyle, QScrollArea, QSpinBox, QStyle, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from .. import audio, config, editor, equipo, exportar, lanzar, letras, partituras, proyectos, rutas, separacion, tareas
+from .. import audio, canto, config, editor, equipo, exportar, lanzar, letras, partituras, proyectos, rutas, separacion, tareas
 from . import tema
 from .captura import PanelCaptura
 from .pentagrama import Pentagrama, fuente_musical
@@ -113,6 +113,11 @@ class PaginaPartituras(QWidget):
         self.e_modelo_letra = tema.etiqueta("", "tenue")
         v2.addLayout(tema.fila(tema.etiqueta("Letra con", "tenue", False), self.modelo_letra, estirar=self.modelo_letra))
         v2.addWidget(self.e_modelo_letra)
+        self.e_canto = tema.etiqueta("", "tenue")
+        self.b_canto = tema.boton(f"Mejorar las notas de la voz: GAME ({canto.MB} MB)", self._bajar_canto,
+                                  ayuda="Descarga opcional, solo para uso no comercial. Antes de descargar se muestran las condiciones")
+        v2.addWidget(self.e_canto)
+        v2.addWidget(self.b_canto)
         v2.addLayout(tema.fila(self.b_transcribir, self.b_cancelar, estirar=self.b_transcribir))
         v2.addWidget(self.barra)
         v2.addWidget(self.e_estado)
@@ -282,6 +287,8 @@ class PaginaPartituras(QWidget):
         t3.setMinimumWidth(350)
         t3.setMaximumWidth(420)
 
+        self.e_ias = tema.etiqueta("", "tenue")
+        v2.addWidget(self.e_ias)
         izquierda = tema.columna(t1, t2)
         izquierda.setMaximumWidth(izquierda.minimumWidth() + 30)
         self.b_panel_izq.toggled.connect(izquierda.setVisible)
@@ -355,8 +362,11 @@ class PaginaPartituras(QWidget):
         self.con_letra.setEnabled(not analizando and letras.instalado(modelo))
         self._recargar_modelos_letra()
         self.modelo_letra.setEnabled(not analizando and self.modelo_letra.count() > 0)
-        for w in (self.modelo_letra, self.e_modelo_letra):
+        for w in (self.modelo_letra, self.e_modelo_letra, self.e_canto):
             w.setVisible(self.con_letra.isChecked())
+        self.e_canto.setText("Notas de la voz con " + ("GAME." if canto.instalado() else "Basic Pitch."))
+        self.b_canto.setVisible(self.con_letra.isChecked() and not canto.instalado())
+        self.b_canto.setEnabled(not analizando and not grabando)
         self.con_letra.setToolTip(
             "Para canciones: aísla la voz de los instrumentos, escribe la melodía que se canta (una sola línea) y pone "
             f"cada palabra de la letra bajo su nota. Reconoce la letra con el modelo «{letras.para_canto(modelo)}». "
@@ -597,6 +607,18 @@ class PaginaPartituras(QWidget):
                 self.e_estado.setText(aviso or "No se reconoció ninguna palabra en el audio.")
             self._botones()
         self._reconocer_letra(colocar, "")
+
+    def _bajar_canto(self):
+        tema.descarga_con_dialogo(self, "Descargar GAME (notas de la voz)", canto.DETALLE, canto.descargar,
+                                  lambda ok: (self._botones(), self.cambio.emit()))
+
+    def _ias(self):
+        """«Notas: GAME · Compases: Beat This!»: con qué se hizo la partitura abierta."""
+        if not self.version or not self.notas or not self._audio():
+            return ""
+        ajustados = self._tempos()[0][0] < 0   # solo los de Beat This! empiezan antes del segundo 0
+        return "  ·  ".join(([f"Notas: {self.version['ia']}"] if self.version.get("ia") else [])
+                            + [f"Compases: {'Beat This!' if ajustados else 'sin Beat This!'}"])
 
     def _tempos(self):
         """Tempo inicial (el del selector si se puso a mano) y los cambios a lo largo de la partitura."""
@@ -876,7 +898,7 @@ class PaginaPartituras(QWidget):
                 self.e_estado.setText(f"Compases ajustados a la música: {partituras.marca_tempo(self.bpm)}. Pulsa «Guardar» para conservarlos "
                                       "y buscar las repeticiones; si no te convencen, vuelve a abrir la partitura sin guardar.")
         elif r and r["t"] == "fin":
-            version = {k: r[k] for k in ("midi", "musicxml", "notas", "bpm")}
+            version = {k: r[k] for k in ("midi", "musicxml", "notas", "bpm", "ia") if k in r}
             if r.get("sobre"):   # «Guardar» sobre la misma partitura: se actualiza su entrada, no se añade otra
                 d = proyectos.leer(carpeta)
                 for res in d["resultados"]:
@@ -973,6 +995,7 @@ class PaginaPartituras(QWidget):
             self.vista.repintar_nota(i)
 
     def _dibujar(self):
+        self.e_ias.setText(self._ias())
         sel = self.tabla.currentRow()
         titulo = self.proyecto.name if self.proyecto else ""
         self.vista.poner(self.notas, sel, self.tempo.value() or self.bpm, self.clave.currentData(), self.nombres.isChecked(), self.letra,

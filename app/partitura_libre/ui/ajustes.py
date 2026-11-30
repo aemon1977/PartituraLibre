@@ -3,7 +3,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QGridLayout, QInputDialog, QPlainTextEdit, QVBoxLayout,
                                QWidget)
 
-from .. import __version__, actualizar, config, diagnostico, editor, lector, letras, limpieza, rutas, separacion, tareas
+from .. import __version__, actualizar, canto, config, diagnostico, editor, lector, letras, limpieza, rutas, separacion, tareas
 from . import tema
 
 LICENCIAS = ("Partitura Libre usa software libre que se descarga dentro de su carpeta: Python (PSF), Qt/PySide6 (LGPL v3), "
@@ -123,6 +123,13 @@ class PaginaAjustes(QWidget):
         self.rejilla.addWidget(tema.etiqueta("Descargado" if puesto else "No descargado", "" if puesto else "tenue", False), f, 3)
         self.rejilla.addWidget(tema.boton("Borrar", self._borrar_separador, "peligro") if puesto
                                else tema.boton("Descargar", self._bajar_separador), f, 4)
+        f, puesto = f + 1, canto.instalado()
+        self.rejilla.addWidget(tema.etiqueta("<b>GAME</b>", ajustar=False), f, 0)
+        self.rejilla.addWidget(tema.etiqueta("Notas de la voz cantada, más precisas (opcional). Solo para uso no comercial", "tenue", False), f, 1)
+        self.rejilla.addWidget(tema.etiqueta(f"{canto.MB} MB", "tenue", False), f, 2)
+        self.rejilla.addWidget(tema.etiqueta("Descargado" if puesto else "No descargado", "" if puesto else "tenue", False), f, 3)
+        self.rejilla.addWidget(tema.boton("Borrar", self._borrar_canto, "peligro") if puesto
+                               else tema.boton("Descargar", self._bajar_canto), f, 4)
         self.rejilla.setColumnStretch(1, 1)
         exe, origen = editor.buscar()
         self.e_editor.setText(
@@ -219,6 +226,19 @@ class PaginaAjustes(QWidget):
             return tema.dialogo(self, "Ahora no", "Espera a que termine la grabación o el análisis en curso.", tipo="aviso")
         if tema.confirmar(self, "Borrar el separador de voz", f"Se borrará el separador ({separacion.MB} MB). Podrás volver a descargarlo.", "Borrar separador"):
             separacion.borrar()
+            self.recargar()
+            self.cambio.emit()
+
+    def _bajar_canto(self):
+        tema.descarga_con_dialogo(self, "Descargar GAME (notas de la voz)", canto.DETALLE, canto.descargar,
+                                  lambda ok: (self.recargar(), self.cambio.emit()))
+
+    def _borrar_canto(self):
+        if self._ocupada():
+            return tema.dialogo(self, "Ahora no", "Espera a que termine la grabación o el análisis en curso.", tipo="aviso")
+        if tema.confirmar(self, "Borrar GAME", f"Se borrará GAME ({canto.MB} MB) y las notas de la voz se detectarán con Basic Pitch. "
+                                               "Podrás volver a descargarlo.", "Borrar GAME"):
+            canto.borrar()
             self.recargar()
             self.cambio.emit()
 

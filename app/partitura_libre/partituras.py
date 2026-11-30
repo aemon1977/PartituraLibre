@@ -1,5 +1,6 @@
 """Utilidades de notas para la revisión de partituras (sin dependencias pesadas)."""
 import json
+import math
 from pathlib import Path
 
 NOMBRES = ["Do", "Do♯", "Re", "Re♯", "Mi", "Fa", "Fa♯", "Sol", "Sol♯", "La", "La♯", "Si"]
@@ -59,7 +60,13 @@ def melodia(notas):
             linea[-1][1], linea[-1][3] = max(linea[-1][1], n[1]), max(linea[-1][3], n[3])
             continue
         linea.append(n)
-    linea = [n for n in linea if n[1] - n[0] >= CORTE_S]
+    return legato(linea)
+
+
+def legato(linea):
+    """Quita los restos más cortos que CORTE_S de una línea melódica y cierra los huecos menores que LEGATO_S. No une
+    las notas seguidas del mismo tono: GAME las separa donde cambia la sílaba."""
+    linea = [list(n) for n in linea if n[1] - n[0] >= CORTE_S]
     for a, b in zip(linea, linea[1:]):   # un respiro corto al cantar no es un silencio escrito: legato
         if 0 < b[0] - a[1] <= LEGATO_S:
             a[1] = b[0]
@@ -407,10 +414,85 @@ AJUSTE_S = 0.03        # los compases se colocan con un error menor que esto
 MIN_PULSOS = 32        # con menos no hay pulso del que fiarse
 
 
+def _velocidad(saltos):
+    """(separación habitual entre pulsos: la que dura más tiempo, la separación alrededor de cada pulso)"""
+    local = [sorted(saltos[max(0, k - 4):k + 5]) for k in range(len(saltos))]
+    local = [v[len(v) // 2] for v in local]
+    mitad, suma = sum(saltos) / 2, 0.0
+    for normal, dura in sorted(zip(local, saltos)):
+        suma += dura
+        if suma >= mitad:
+            return normal, local
+
+
+def sin_dobles(pulsos, primeros):
+    """Los pulsos, todos a la misma velocidad: a veces el detector cuenta una parte de la canción al doble (los pulsos
+    y las mitades). Ahí se queda uno de cada dos, los que incluyen los primeros tiempos de compás."""
+    saltos = [b - a for a, b in zip(pulsos, pulsos[1:])]
+    if not saltos:
+        return list(pulsos)
+    normal, local = _velocidad(saltos)
+    dobles = grupos(k for k, v in enumerate(local) if 0.4 < v / normal < 0.625)
+    quitar, fuertes = set(), set(primeros)
+    for g in dobles:
+        if len(g) >= 4:
+            dentro = range(g[0], g[-1] + 2)
+            par = max((0, 1), key=lambda r: sum(pulsos[k] in fuertes for k in dentro if k % 2 == r))
+            quitar |= {k for k in dentro if k % 2 != par}
+    return [t for k, t in enumerate(pulsos) if k not in quitar]
+
+
+def en_su_sitio(primeros, tempos):
+    """Parte de los primeros tiempos oídos que caen al principio de un compás (a menos de un tercio de pulso)."""
+    lejos = [negras_en(t, tempos) % 4 for t in primeros]
+    return sum(min(q, 4 - q) < 0.34 for q in lejos) / len(lejos)
+
+
 def rejilla(pulsos, primeros):
     """Los tempos cuyos compases de 4 caen sobre los pulsos de la música, con el primer tiempo donde suena; o None
-    si no es fiable (pocos pulsos o irregulares, o no va de 4 en 4). Los pulsos que faltan o sobran se corrigen."""
+    si no es fiable (pocos pulsos o irregulares, o no va de 4 en 4). Primero se sigue a quien toca, pulso a pulso; si
+    no encaja casi siempre, se busca un tempo fijo para toda la canción (el detector pudo perderse en un trozo)."""
     if len(pulsos) < MIN_PULSOS or not primeros:
+        return None
+    variable = _rejilla_variable(sin_dobles(pulsos, primeros), primeros)
+    bien = en_su_sitio(primeros, variable) if variable else 0
+    if bien >= 0.95:
+        return variable
+    fija = _rejilla_fija(pulsos, primeros)
+    bien_fija = en_su_sitio(primeros, fija) if fija else 0
+    tempos = fija if bien_fija > bien else variable
+    return tempos if max(bien, bien_fija) >= 0.8 else None   # si no, mejor el método anterior que unos compases falsos
+
+
+def _rejilla_fija(pulsos, primeros):
+    """Un solo tempo en el que caen casi todos los pulsos (o sus mitades, si el detector contó al doble), o None."""
+    import cmath
+    normal, _ = _velocidad([b - a for a, b in zip(pulsos, pulsos[1:])])
+    dura = pulsos[-1] - pulsos[0]
+
+    def suma(paso):   # cuánto coinciden todos los pulsos en una cuadrícula de medios pulsos
+        return sum(cmath.exp(2j * cmath.pi * t / (paso / 2)) for t in pulsos)
+    ancho, mejor = 0.03 * normal, normal              # ±3 %, tan fino que al final de la canción no se note
+    fino = normal * normal / dura / 16
+    mejor = max((normal + k * fino for k in range(-int(ancho / fino), int(ancho / fino) + 1)), key=lambda p: abs(suma(p)))
+    medio = mejor / 2
+    origen = cmath.phase(suma(mejor)) / (2 * cmath.pi) * medio
+    cerca = sum(abs((t - origen + medio / 2) % medio - medio / 2) <= 0.045 for t in pulsos)
+    if cerca < 0.9 * len(pulsos):
+        return None
+    votos = [round((t - origen) / medio) % 8 for t in primeros]
+    fase = max(range(8), key=votos.count)
+    inicio = origen + fase * medio
+    inicio -= max(0, math.ceil(inicio / (8 * medio) - 1e-9)) * 8 * medio   # compases enteros hasta el principio
+    while inicio + 8 * medio <= 0:
+        inicio += 8 * medio
+    bpm = round(60 / mejor, 6)
+    return [[round(inicio, 4), bpm, ""]] if 20 <= bpm <= 300 and votos.count(fase) >= 0.6 * len(votos) else None
+
+
+def _rejilla_variable(pulsos, primeros):
+    """Como `rejilla`, siguiendo los cambios de velocidad. Los pulsos que faltan o sobran se corrigen."""
+    if len(pulsos) < MIN_PULSOS:
         return None
     saltos = [b - a for a, b in zip(pulsos, pulsos[1:])]
     numeros, raros = [0], 0                           # n.º de cada pulso; None: sobra

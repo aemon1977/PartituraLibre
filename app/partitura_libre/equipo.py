@@ -74,12 +74,12 @@ def onnxruntime():
     return ort
 
 
-def sesion_onnx(ruta):
+def sesion_onnx(ruta, hilos=None):
     """Sesión de ONNX Runtime con los hilos de `hilos_de_calculo` y sin reserva anticipada de memoria
-    (con ella, el separador ocupaba 2,9 GB; así, 1,4 GB, igual de rápido)."""
+    (con ella, el separador ocupaba 2,9 GB; así, 1,4 GB, igual de rápido). `hilos`: como mucho estos, para modelos pequeños que con muchos van más lentos."""
     ort = onnxruntime()
     opciones = ort.SessionOptions()
-    opciones.intra_op_num_threads = hilos_de_calculo()
+    opciones.intra_op_num_threads = min(hilos or hilos_de_calculo(), hilos_de_calculo())
     opciones.inter_op_num_threads = 1
     opciones.enable_cpu_mem_arena = False
     opciones.enable_mem_pattern = False

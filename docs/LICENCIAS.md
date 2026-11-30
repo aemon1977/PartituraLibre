@@ -21,6 +21,7 @@ El código propio de Partitura Libre es MIT (`LICENSE`). Salvo la fuente Bravura
 | librosa, resampy, scipy, scikit-learn, numba | Dependencias de Basic Pitch | ISC / BSD | PyPI |
 | pretty_midi, mido | Escritura de MIDI | MIT | PyPI |
 | music21 | MIDI a MusicXML | BSD 3 | PyPI |
+| GAME 1.0, modelo «small» (OpenVPI) | Notas de la voz cantada. **Opcional y solo para uso no comercial**: no va incluido, se descarga de su página oficial al pedirlo, después de mostrar sus condiciones. El código que lo usa en este programa es propio | Código: MIT. **Modelo: CC BY-NC-SA 4.0** | github.com/openvpi/GAME |
 | Beat This!, modelo «small0» (Instituto de Percepción Computacional, JKU Linz) | Pulso y compases de una canción. Convertido a ONNX sin cambiar los pesos; **sí va incluido** en `app/partitura_libre/recursos/`, con su licencia. Los autores avisan de que parte de la música con la que se entrenó tiene derechos de autor o licencias Creative Commons limitadas, y que cada uno debe valorar si afecta a su uso | MIT (código y pesos) | github.com/CPJKU/beat_this |
 | Fuente Bravura (Steinberg) | Claves y figuras del pentagrama; **sí va incluida** en `app/partitura_libre/recursos/` | SIL Open Font License 1.1 | github.com/steinbergmedia/bravura |
 | MuseScore Studio 4.7.5 (opcional) | Edición gráfica y PDF; en el Lector, convertir la partitura y darle sonido; programa aparte | GPL v3 | github.com/musescore/MuseScore |

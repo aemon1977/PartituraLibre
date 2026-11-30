@@ -78,6 +78,27 @@ def detectar(audio, trozo_s=TROZO_S, ajustes=None, limite=None):
     return sorted(n for n in partituras.quitar_armonicos(notas) if n[0] < final), bpm or 120, final
 
 
+def detectar_canto(audio, trozo_s=TROZO_S, limite=None):
+    """(notas, bpm, segundo analizado, IA usada) de una voz aislada: con GAME si está descargado y, si no o si falla,
+    con Basic Pitch."""
+    from .. import canto
+    if canto.instalado():
+        try:
+            emitir("progreso", v=0.0, msg="Detectando las notas cantadas con GAME")
+            import soundfile as sf
+            avance = lambda v, s: emitir("progreso", v=0.85 * v, msg=f"Notas cantadas (GAME) hasta {int(s // 60)}:{int(s % 60):02d}")
+            notas, final = canto.detectar(audio, avance, parada_pedida, limite)
+            with sf.SoundFile(audio) as f:
+                x, sr = f.read(TROZO_S * f.samplerate, dtype="float32", always_2d=True).mean(axis=1), f.samplerate
+            return partituras.legato(notas), estimar_bpm(x, sr), final, "GAME"
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            print("GAME falló; se usa Basic Pitch:", e)
+    notas, bpm, final = detectar(audio, trozo_s, VOZ, limite)
+    return partituras.melodia(notas), bpm, final, "Basic Pitch"
+
+
 def en_vivo():
     """Borrador durante la grabación: el modelo se carga una vez y cada segmento se analiza al llegar."""
     from .. import equipo
@@ -390,11 +411,14 @@ def main():
             return 0
         if o["cmd"] == "transcribir":
             emitir("progreso", v=0.0, msg="Cargando el motor Basic Pitch")
-            notas, bpm, final = detectar(o["audio"], o.get("trozo_s", TROZO_S), VOZ if o.get("melodia") else None, o.get("hasta"))
+            if o.get("melodia"):
+                notas, bpm, final, ia = detectar_canto(o["audio"], o.get("trozo_s", TROZO_S), o.get("hasta"))
+            else:
+                (notas, bpm, final), ia = detectar(o["audio"], o.get("trozo_s", TROZO_S), None, o.get("hasta")), "Basic Pitch"
             parada = parada_pedida() or o.get("hasta") is not None
             bpm = o.get("bpm") or bpm
             if o.get("melodia"):   # voz aislada: una sola línea, como se canta, y una sílaba por nota
-                notas, letra = partituras.letra_cantada(partituras.melodia(notas), o.get("palabras") or [])
+                notas, letra = partituras.letra_cantada(notas, o.get("palabras") or [])
             else:
                 letra = partituras.asignar_letra(notas, o.get("palabras") or [])
             piano = not o.get("melodia")
@@ -438,7 +462,8 @@ def main():
         emitir("fin", **escribir(notas, bpm, o["carpeta"], o["nombre"], o.get("titulo", o["nombre"]),
                                  o.get("clave", ""), o.get("nombres", False), letra, o.get("armadura"), acordes, tempos, piano,
                                  o.get("sobre") if o["cmd"] == "regenerar" else None, repeticiones),
-               **({"parada": True, "hasta": round(final, 1)} if parada else {}))
+               **({"parada": True, "hasta": round(final, 1)} if parada else {}),
+               **({"ia": ia} if o["cmd"] == "transcribir" else {}))
         return 0
     except Exception as e:
         import traceback

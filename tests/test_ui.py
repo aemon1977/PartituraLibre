@@ -895,6 +895,35 @@ class Interfaz(Aislada):
         vista.poner(notas[:40], bpm=120, repeticiones=[seguida])                 # ya no son los compases que se analizaron
         self.assertEqual({i for s in vista.sistemas for p in s for i in p["col"]}, set(range(40)))
 
+    def test_se_dice_que_ia_se_uso_y_game_se_ofrece_sin_descargar_solo(self):
+        from partitura_libre import canto
+        p = self.v.partituras
+        d = proyectos.crear("Con qué se hizo", "partitura")
+        escribir_wav(d / "a.wav", [(60, 0.5)])
+        proyectos.guardar(d, {**proyectos.leer(d), "audio": "a.wav"})
+        for k, (tempos, ia, esperado) in enumerate(((None, None, "Compases: sin Beat This!"),
+                                                    ([[-0.5, 96.2, ""]], "GAME", "Notas: GAME  ·  Compases: Beat This!"))):
+            partituras.guardar_notas(d / f"{k}.notas.json", 96.2, [[1.0, 1.5, 60, 0.7]], ["la"], tempos=tempos or ())
+            proyectos.anotar_resultado(d, "partitura", midi="n.mid", musicxml="n.musicxml", notas=f"{k}.notas.json", bpm=96.2,
+                                       **({"ia": ia} if ia else {}))
+            p.abrir_proyecto(d)
+            self.assertEqual(p.e_ias.text(), esperado)
+        pedidas, original = [], (tema.descarga_con_dialogo, canto.instalado)
+        tema.descarga_con_dialogo = lambda padre, titulo, detalle, *a: pedidas.append(detalle)
+        try:
+            p.con_letra.setChecked(True)
+            for puesto in (True, False):
+                canto.instalado = lambda puesto=puesto: puesto
+                p._botones()
+                self.assertEqual(p.b_canto.isVisibleTo(p), not puesto)
+                self.assertIn("GAME" if puesto else "Basic Pitch", p.e_canto.text())
+            self.assertEqual(pedidas, [])
+            p.b_canto.click()
+        finally:
+            tema.descarga_con_dialogo, canto.instalado = original
+        self.assertEqual(len(pedidas), 1)
+        self.assertIn("SOLO PARA USO NO COMERCIAL", pedidas[0])           # las condiciones, antes de descargar nada
+
     def test_ajustar_compases_no_toca_las_notas_ni_guarda_solo(self):
         p = self.v.partituras
         d = proyectos.crear("Compases", "partitura")

@@ -21,12 +21,12 @@ def detectar(audio):
     """(segundos de cada pulso, segundos de cada primer tiempo de compás)"""
     import librosa
     import numpy as np
-    import onnxruntime
+    from . import equipo
     y, _ = librosa.load(audio, sr=SR, mono=True, res_type="soxr_hq")
     if len(y) < SR:
         return [], []
     x = espectro(y)
-    sesion = onnxruntime.InferenceSession(str(MODELO), providers=["CPUExecutionProvider"])
+    sesion = equipo.sesion_onnx(MODELO)
     inicios = list(range(-BORDE, len(x) - BORDE, TROZO - 2 * BORDE))
     if len(x) > TROZO - 2 * BORDE:
         inicios[-1] = len(x) - (TROZO - BORDE)        # el último acaba con la canción: nunca es demasiado corto

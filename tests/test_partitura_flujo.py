@@ -418,6 +418,19 @@ class Notacion(unittest.TestCase):
                 for t in tempos:                                                # los cambios, siempre en una barra de compás
                     self.assertAlmostEqual(partituras.negras_en(t[0], tempos) % 4, 0, places=2) if t is tempos[0] else \
                         self.assertLess(min(partituras.negras_en(t[0], tempos) % 4, 4 - partituras.negras_en(t[0], tempos) % 4), 0.01)
+        pulsos, primeros = musica(lambda k: 0.625)                                # partes contadas al doble, y perdido al cambiar
+        oidos = sorted(pulsos + [(a + b) / 2 for k, (a, b) in enumerate(zip(pulsos, pulsos[1:])) if 40 <= k < 90 or 160 <= k < 220])
+        oidos = [t for k, t in enumerate(oidos) if k not in (38, 41, 141, 142, 215, 217, 336)]
+        tempos = partituras.rejilla(oidos, [t for t in primeros if t in oidos])
+        self.assertTrue(all(abs(t[1] - 96) < 0.5 for t in tempos), tempos)        # 96 toda la canción, sin saltos falsos
+        self.assertGreater(partituras.en_su_sitio(primeros, tempos), 0.95)
+        self.assertLessEqual(tempos[0][0], 0)
+        fija = partituras._rejilla_fija(oidos, primeros)
+        self.assertEqual(len(fija), 1)
+        self.assertAlmostEqual(fija[0][1], 96, delta=0.1)
+        self.assertGreater(partituras.en_su_sitio(primeros, fija), 0.95)
+        self.assertTrue(-4 * 0.625 < fija[0][0] <= 0)                             # empieza en el compás en que empieza el audio
+        self.assertEqual(partituras.sin_dobles(pulsos, primeros), pulsos)
         self.assertIsNone(partituras.rejilla(*musica(lambda k: 0.5, por_compas=3)))   # un vals no se fuerza a 4
         self.assertIsNone(partituras.rejilla(*musica(lambda k: 0.5, n=20)))
         self.assertIsNone(partituras.rejilla(*musica(lambda k: (0.3, 0.5, 0.9)[k * k % 7 % 3])))
