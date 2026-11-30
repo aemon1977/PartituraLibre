@@ -154,6 +154,35 @@ class Flujo(Aislada):
         self.assertEqual(duraciones, ["quarter"] * 16)                        # las lentas siguen siendo negras, no blancas
         self.assertEqual(partituras.leer_tempos(self.dir / eventos[-1]["notas"]), [[0.0, 120, ""], [4.0, 60, "Adagio"]])
 
+    def test_el_musicxml_tiene_compases_de_4_tiempos_y_toda_la_letra(self):
+        def compases(raiz):   # tiempos de cada compás de cada pentagrama
+            for parte in raiz.iter("part"):
+                division = int(parte.findtext(".//divisions"))
+                yield [sum(int(n.findtext("duration")) for n in m.iter("note") if n.find("chord") is None) / division
+                       for m in parte.iter("measure")]
+        for piano in (False, True):
+            notas, letra, t = [], [], 0.3
+            for k in range(90):                                       # duraciones irregulares, solapes y un tono repetido
+                dura = (0.09, 0.13, 0.31, 0.62, 1.3)[k * 7 % 5]
+                notas.append([t, t + dura * (1.6 if k % 4 == 0 else 1), 60 + k * 5 % 12 // 2, 0.7])
+                letra.append(f"t{k}")
+                t += dura + (0.9 if k % 11 == 0 else 0)
+            if piano:
+                notas, letra = notas + [[i * 1.7, i * 1.7 + 2, 45 + i, 0.7] for i in range(5)], []   # la izquierda acaba mucho antes
+            origen, nombre = self.dir / f"c{piano}.json", f"cuatro{piano}"
+            partituras.guardar_notas(origen, 103, notas, letra, [[i * 1.165, i % 12, ""] for i in range(20)],
+                                     [[0.0, 103, ""], [18.641, 78, ""]], piano)
+            eventos, codigo = ejecutar({"cmd": "regenerar", "notas": str(origen), "carpeta": str(self.dir), "nombre": nombre})
+            self.assertEqual(codigo, 0, eventos)
+            raiz = ET.parse(self.dir / eventos[-1]["musicxml"]).getroot()
+            partes = list(compases(raiz))
+            self.assertEqual(len(partes), 2 if piano else 1)
+            self.assertEqual(len({len(p) for p in partes}), 1)        # las dos manos, con los mismos compases
+            self.assertEqual({q for p in partes for q in p}, {4.0})
+            cantado = " ".join(x.text for x in raiz.iter("text")).split()
+            self.assertEqual(cantado, letra)                          # ni una sílaba perdida, y en su orden
+            self.assertFalse(list(self.dir.glob("*.parcial")))
+
     def test_ritmos_irregulares_no_generan_tresillos(self):
         """Regresión: los tresillos que deducía la conversión hacían que MuseScore se cerrase al abrir el archivo."""
         notas = [[i / 3 * 0.5, (i + 1) / 3 * 0.5, 60 + i % 5, 0.7] for i in range(24)] + [[4.1, 4.37, 72, 0.7], [4.43, 5.0, 74, 0.7]]
@@ -310,10 +339,16 @@ class Notacion(unittest.TestCase):
             for midi in (36, 48, 60, 62, 64, 65, 67, 69, 71, 72, 84):      # notas naturales
                 self.assertEqual(partituras.midi_de(partituras.posicion(midi, clave)[0], clave), midi)
         self.assertEqual(partituras.midi_de(2, "sol"), 67)                 # clic en la 2.ª línea en clave de Sol = Sol4
-        self.assertEqual(partituras.silencios(1.5), ["negra", "corchea"])
-        self.assertEqual(partituras.silencios(4), ["redonda"])
-        self.assertEqual(partituras.silencios(0.1), [])                    # un respiro no es un silencio
-        self.assertEqual(sum(partituras.NEGRAS[f] for f in partituras.silencios(2.75)), 2.75)
+        self.assertEqual(partituras.figuras(0, 1.5, True), [(0, "negra", False), (1, "corchea", False)])
+        self.assertEqual(partituras.figuras(0.5, 2, True), [(0.5, "corchea", False), (1.0, "negra", False)])   # cada uno en su pulso
+        self.assertEqual(partituras.figuras(4, 8, True), [(4, "redonda", False)])
+        self.assertEqual(partituras.figuras(1, 1, True), [])
+        self.assertEqual(partituras.figuras(3, 5.25), [(3, "negra", False), (4, "negra", False), (5, "semicorchea", False)])   # sin cruzar la barra
+        for n in range(1, 60):                                             # cualquier hueco o nota se llena exactamente
+            for desde in range(16):
+                for silencio in (False, True):
+                    figs = partituras.figuras(desde / 4, (desde + n) / 4, silencio)
+                    self.assertEqual(sum(partituras.NEGRAS[f] * (1.5 if pt else 1) for _q, f, pt in figs), n / 4)
 
     def test_descripcion_de_una_nota(self):
         self.assertEqual(partituras.descripcion([1.2, 1.7, 67, 0.7], 120), "Sol4 · negra · empieza en 1,20 s · dura 0,50 s")

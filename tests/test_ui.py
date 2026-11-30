@@ -8,7 +8,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication
 
-from partitura_libre import exportar, letras, proyectos, rutas
+from partitura_libre import exportar, letras, partituras, proyectos, rutas
 from partitura_libre.ui import tema, ventana
 from tests.comun import ESCALA, Aislada, escribir_wav
 
@@ -124,9 +124,10 @@ class Interfaz(Aislada):
         p.e_letra.setText(""); p._letra_editada()
         p._atajo("anterior")
         self.assertEqual(p.tabla.currentRow(), 2)
-        antes = len(p.vista.sistemas)
-        p._zoom(100); QApplication.processEvents()                                               # más grande en la hoja: más sistemas
-        self.assertGreater(len(p.vista.sistemas), antes)
+        antes = p.vista._alto_sistema(p.vista._z)
+        p._zoom(100); QApplication.processEvents()                                               # más grande en la hoja, sin salirse
+        self.assertGreater(p.vista._alto_sistema(p.vista._z), antes * 1.5)
+        self.assertLessEqual(max(s[-1]["x"] + s[-1]["ancho"] for s in p.vista.sistemas), p.vista._papel.right())
         self.assertEqual(sorted(i for c in notas_en() for i in c["col"]), list(range(8)))         # sin perder ni repetir notas
         p._zoom(-100); QApplication.processEvents()
 
@@ -364,7 +365,8 @@ class Interfaz(Aislada):
         self.assertEqual(len(p.notas), 5)
         self.assertEqual((p.notas[4][0], p.notas[4][1]), (p.notas[3][0], p.notas[3][1]))
         self.assertEqual(p.notas[4][2] % 12, 11)
-        self.assertEqual(len([c for s in p.vista.sistemas for c in s if c["silencio"]]), 1)   # el silencio se ve en la hoja
+        self.assertEqual([(c["q"], c["silencio"]) for s in p.vista.sistemas for c in s if c["silencio"]],
+                         [(3.0, "negra"), (6.0, "blanca")])   # el silencio se ve en la hoja y el último compás se completa
         self.assertEqual(len([c for s in p.vista.sistemas for c in s if len(c["col"]) == 2]), 1)   # y el acorde
 
         teclear(Qt.Key_Escape)                              # salir del modo
@@ -807,6 +809,42 @@ class Interfaz(Aislada):
         QApplication.processEvents()
         self.assertEqual(len(p.vista._hojas), hojas[150])
         p._zoom(100 - round(p.vista.zoom * 100))
+
+    def test_compases_de_4_tiempos_y_barras_alineadas(self):
+        """Todos los compases dibujados suman 4 tiempos y las barras caen en el mismo sitio en todas las líneas."""
+        vista = self.v.partituras.vista
+        notas, t = [[0.80, 0.89, 60, 0.8], [0.894, 1.15, 62, 0.8], [1.0, 2.6, 64, 0.8], [2.6, 3.6, 55, 0.8]], 10.0   # misma semicorchea, solape, hueco
+        for k in range(160):
+            dura = (0.09, 0.2, 0.31, 0.62, 1.3)[k * 7 % 5]
+            notas.append([t, t + dura, 48 + k * 5 % 24, 0.8])
+            t += dura + (2.5 if k % 13 == 0 else 0)
+        for piano in (False, True):
+            for zoom in (0.5, 1.0, 1.5, 2.0):
+                vista.cambiar_zoom(zoom)
+                vista.poner(notas, bpm=103, letra=[] if piano else ["sílaba" if k % 3 else "la" for k in range(len(notas))],
+                            acordes=[[k * 2.0, k % 12, "m"] for k in range(20)], piano=piano)
+                tiempos, piezas = {}, [p for s in vista.sistemas for p in s]
+                for p in piezas:
+                    clave = p["compas"], p["abajo"]
+                    tiempos[clave] = tiempos.get(clave, 0) + partituras.NEGRAS[p["fig"]] * (1.5 if p["puntillo"] else 1)
+                self.assertEqual(set(tiempos.values()), {4.0})
+                self.assertEqual(len(tiempos), (piezas[-1]["compas"] + 1) * (2 if piano else 1))   # sin saltarse ninguno
+                self.assertEqual({i for p in piezas for i in p["col"]}, set(range(len(notas))))     # ni perder notas
+                barras = [[p["x"] - 14 * vista._z for p in s if p["barra"]] for s in vista.sistemas]
+                ancho = max(s[-1]["x"] + s[-1]["ancho"] for s in vista.sistemas)
+                inicio = vista._papel.left() + (34 + 44 + abs(vista.armadura) * 9) * vista._z
+                for n in range(2, 9):      # todas las barras, en las divisiones de una misma cuadrícula
+                    casilla = (ancho - inicio) / n
+                    if all(abs((x - inicio) / casilla - round((x - inicio) / casilla)) < 1e-3 for b in barras for x in b):
+                        break
+                else:
+                    self.fail(f"barras desalineadas: {barras}")
+                for s in vista.sistemas[:-1]:
+                    self.assertAlmostEqual(s[-1]["x"] + s[-1]["ancho"], ancho, places=3)   # las líneas llegan al margen
+                for s in vista.sistemas:                                  # dentro de la línea, en orden y sin encimarse
+                    for a, b in zip(s, s[1:]):
+                        self.assertTrue(b["x"] > a["x"] or a["q"] == b["q"])
+        vista.cambiar_zoom(1.0)
 
     def test_lector_pide_lo_que_falta_sin_descargar_solo(self):
         from partitura_libre import editor, lector

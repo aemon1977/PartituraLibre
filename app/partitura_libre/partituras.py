@@ -401,14 +401,41 @@ def pulso(t, bpm):
     return round(t * bpm / 60 * 4) / 4
 
 
-def silencios(negras, maximo=3):
-    """Figuras de silencio que llenan un hueco de esa duración, de mayor a menor (como mucho `maximo`)."""
-    figs = []
-    for fig, valor in NEGRAS.items():
-        while negras >= valor - 1e-6 and len(figs) < maximo:
-            figs.append(fig)
-            negras -= valor
-    return figs
+def ritmo(notas, tempos):
+    """Las notas como se escriben: [[pulso inicial, pulso final, [índice, …]], …] ajustadas a la semicorchea, sin
+    solaparse. Dos seguidas que caen en la misma semicorchea se escriben una tras otra; si eso retrasa la
+    segunda más de media negra (pasaje más rápido que la semicorchea), se escribe con la anterior."""
+    salida = []
+    for col in columnas(notas):
+        q = negras_en(notas[col[0]][0], tempos)
+        inicio = round(q * 4) / 4
+        final = round(max(negras_en(notas[i][1], tempos) for i in col) * 4) / 4
+        if salida and inicio <= salida[-1][0]:
+            if salida[-1][0] + 0.25 - q > 0.5:
+                salida[-1][1] = max(salida[-1][1], final)
+                salida[-1][2] = salida[-1][2] + col
+                continue
+            inicio = salida[-1][0] + 0.25
+        salida.append([inicio, max(final, inicio + 0.25), col])
+    for a, b in zip(salida, salida[1:]):
+        a[1] = min(a[1], b[0])
+    return salida
+
+
+def figuras(inicio, final, silencio=False, pulsos=4):
+    """Figuras que llenan exactamente de un pulso a otro (en semicorcheas), sin cruzar ninguna barra de compás:
+    [(pulso, figura, puntillo), …]. Varias seguidas de una nota van ligadas. Los silencios no llevan puntillo
+    y empiezan siempre en un múltiplo de su duración, como se escriben normalmente."""
+    valores = [(v * (1.5 if pt else 1), fig, pt) for fig, v in NEGRAS.items() for pt in (False, True)
+               if not (pt and (silencio or fig in ("redonda", "semicorchea")))]
+    valores.sort(reverse=True)
+    salida = []
+    while final - inicio > 0.01:
+        cabe = min(final - inicio, pulsos - inicio % pulsos)
+        valor, fig, pt = next(v for v in valores if v[0] <= cabe and not (silencio and inicio % pulsos % v[0]))
+        salida.append((inicio, fig, pt))
+        inicio += valor
+    return salida
 
 
 def compas(inicio, bpm, pulsos=4):

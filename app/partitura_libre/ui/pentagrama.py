@@ -1,6 +1,7 @@
 """La partitura en papel, al estilo de un editor de notación: página con título, sistemas que
 se reparten a lo ancho, clave, compás, barras de compás, figuras, silencios, nombres de nota y
 letra. Se edita con el ratón y el teclado y se exporta a PDF. Dibujada con la fuente Bravura (SMuFL)."""
+import math
 from pathlib import Path
 
 from PySide6.QtCore import QMarginsF, QPointF, QRect, QRectF, Qt, Signal
@@ -15,6 +16,7 @@ SONANDO = "#d9822b"  # nota que está sonando al reproducir
 MESA, PAPEL, TINTA, ELEGIDA, TENUE = "#2f3948", "#fdfcf7", "#1b2433", "#0f9d8f", "#7a8494"
 A4_ANCHO, A4_ALTO = 1000, 1414   # hoja A4 en unidades de dibujo (en pantalla se escala al ancho de la ventana)
 MARGEN, CABECERA = 60, 96         # margen de la hoja y alto del título, en esas unidades (este, por la escala)
+REGULARES = 0.9                   # parte de los compases que debe caber en una sola casilla de la línea
 # Símbolos SMuFL de Bravura
 G_CLAVE = {"sol8": "\ue052", "sol": "", "fa": "", "do3": "", "do4": ""}
 G_CABEZA = {"redonda": "", "blanca": ""}
@@ -69,7 +71,7 @@ class Pentagrama(QWidget):
         self.titulo, self.zoom, self.insertar, self.piano = "", 1.0, False, False   # zoom: tamaño en la hoja impresa
         self._z = 1.0        # escala en pantalla: el zoom por el tamaño al que se ve la hoja
         self._hojas = []     # rectángulo de cada página A4 en pantalla
-        self.sistemas = []   # cada sistema: lista de piezas {'col': índices de notas (vacío = silencio), 'x', 'barra', 'ancho', 'compas', 'silencio'}
+        self.sistemas = []   # cada sistema: lista de piezas {'col': índices de notas (vacío = silencio), 'q', 'fig', 'x', 'barra', 'ancho', 'compas', …}
         self._sis_y = []     # y de la línea inferior de cada sistema
         self._cajas = []     # (rectángulo, índice de nota) para elegir con el ratón
         self._papel = QRectF()
@@ -124,66 +126,136 @@ class Pentagrama(QWidget):
         """Espacio de un sistema por encima de su línea inferior (notas agudas y, si hay, acordes)."""
         return 8.5 * ESP * z + (22 * z if self.acordes else 0) + (20 * z if self.notas else 0)
 
-    def _negras(self, t):
-        """Pulso (en negras, ajustado a la semicorchea) del segundo t, con los cambios de tempo."""
-        return round(partituras.negras_en(t, self.tempos) * 4) / 4
+    def _piezas(self):
+        """Figuras y silencios de toda la partitura, en orden: en cada pentagrama, todos los compases suman 4 tiempos."""
+        pentagramas = [[i for i in range(len(self.notas)) if not self.piano or (self._clave_nota(i) == "fa") == abajo]
+                       for abajo in ((False, True) if self.piano else (False,))]
+        ritmos = [[(a, b, [indices[i] for i in col]) for a, b, col in partituras.ritmo([self.notas[i] for i in indices], self.tempos)]
+                  for indices in pentagramas]
+        total = max([-(-r[-1][1] // 4) * 4 for r in ritmos if r], default=0)   # hasta el final del último compás
+        piezas = []
 
-    def _repartir(self, izq, der, z):
-        """Reparte notas y silencios en sistemas entre `izq` y `der`, cortando por compases cuando se puede."""
-        medir = QFontMetrics(self._fuente(14, z, cursiva=True))
-        piezas, fin_previo = [], 0.0
-        for col in partituras.columnas(self.notas):
-            inicio = self._negras(self.notas[col[0]][0])
-            hueco = fin_previo
-            for fig in partituras.silencios(inicio - fin_previo):       # el silencio entre dos notas
-                piezas.append({"col": [], "ancho": 34 * z, "compas": int(hueco // 4), "silencio": fig, "t": partituras.segundos_en(hueco, self.tempos)})
-                hueco += partituras.NEGRAS[fig]
-            final = max(max(self._negras(self.notas[i][1]) for i in col), inicio + 0.25)
-            ancho = max(46 * z, medir.horizontalAdvance(self._cantado(col)) + 16 * z)
-            tramos = [inicio]                             # una nota que cruza la barra se parte en dos ligadas
-            while (tramos[-1] // 4 + 1) * 4 < final - 0.2:
-                tramos.append((tramos[-1] // 4 + 1) * 4)
-            for k, t in enumerate(tramos):
-                fin_tramo = tramos[k + 1] if k + 1 < len(tramos) else final
-                piezas.append({"col": col, "ancho": ancho if k == 0 else 46 * z, "compas": int(t // 4), "silencio": None,
-                               "negras": fin_tramo - t if len(tramos) > 1 else None, "ligada": k > 0,
-                               "t": self.notas[col[0]][0] if k == 0 else partituras.segundos_en(t, self.tempos)})   # segundo en que suena
-            fin_previo = max(fin_previo, final)
-
-        sistemas, actual, corte, previo = [], [], 0, None
-        armadura = abs(self.armadura) * ANCHO_ALTERACION * z
-        x = izq + 92 * z + armadura                           # clave, armadura y compás de 4/4 en el primer sistema
-        for p in piezas:
-            barra = bool(actual) and p["compas"] != previo
-            if actual and x + (14 * z if barra else 0) + p["ancho"] > der:
-                resto = actual[corte:] if 0 < corte < len(actual) and not barra else []   # el compás a medias baja entero
-                sistemas.append(actual[:len(actual) - len(resto)])
-                actual, corte, x = [], 0, izq + 58 * z + armadura
-                for r in resto:
-                    r["x"], r["barra"] = x, False
-                    actual.append(r)
-                    x += r["ancho"]
-                barra = bool(actual) and p["compas"] != previo
-            if barra:
-                x += 14 * z
-                corte = len(actual)
-            p["x"], p["barra"] = x, barra
-            actual.append(p)
-            x += p["ancho"]
-            previo = p["compas"]
-        if actual or not sistemas:
-            sistemas.append(actual)
-        todas = [p for s in sistemas for p in s]
+        def anadir(abajo, inicio, final, col):
+            for k, (q, fig, puntillo) in enumerate(partituras.figuras(inicio, final, silencio=not col)):
+                piezas.append({"col": col, "q": q, "compas": int(q // 4), "fig": fig, "puntillo": puntillo, "abajo": abajo,
+                               "silencio": None if col else fig, "ligada": bool(col) and k > 0, "barra": False,
+                               "t": self.notas[col[0]][0] if col and k == 0 else partituras.segundos_en(q, self.tempos)})   # segundo en que suena
+        for abajo, r in enumerate(ritmos):
+            fin_previo = 0.0
+            for inicio, final, col in r:
+                anadir(bool(abajo), fin_previo, inicio, [])
+                anadir(bool(abajo), inicio, final, col)
+                fin_previo = final
+            anadir(bool(abajo), fin_previo, total, [])
+        piezas.sort(key=lambda p: (p["q"], p["abajo"]))
+        arm, compas, estado = partituras.alteraciones(self.armadura), None, {}
+        for p in piezas:                     # ¿lleva alguna alteración escrita? (las alteraciones valen hasta el final del compás)
+            if p["compas"] != compas:
+                compas, estado = p["compas"], {}
+            for i in p["col"]:
+                letra, alt, octava = partituras.deletrear(self.notas[i][2], self.armadura)
+                p["alterada"] = p.get("alterada") or (not p["ligada"] and alt != estado.get((letra, octava), arm.get(letra, 0)))
+                estado[(letra, octava)] = alt
         for t, raiz, tipo in self.acordes:   # cada acorde, sobre lo que suena cuando empieza
-            p = next((p for p in reversed(todas) if p["t"] <= t + 0.05), todas[0] if todas else None)
+            q = partituras.negras_en(t, self.tempos) + 0.1
+            p = next((p for p in reversed(piezas) if p["q"] <= q), piezas[0] if piezas else None)
             if p is not None:
                 nombre = partituras.nombre_acorde(raiz, tipo, self.armadura)
                 p["acorde"] = f'{p["acorde"]}  {nombre}' if p.get("acorde") else nombre
         for k, (t, bpm, texto) in enumerate(self.tempos):   # el tempo inicial y cada cambio, sobre su compás
-            p = todas[0] if k == 0 and todas else next((p for p in todas if p["t"] >= t - 0.05), None)
+            q = partituras.negras_en(t, self.tempos) - 0.1
+            p = piezas[0] if k == 0 and piezas else next((p for p in piezas if p["q"] >= q), None)
             if p is not None:
                 p["tempo"], p["tempo_t"] = partituras.marca_tempo(bpm, texto), t
-        return sistemas
+        return piezas
+
+    def _medir(self, grupos, z, sangria):
+        """Coloca lo más junto posible los grupos de piezas simultáneas de un compás, sin que se toquen las figuras ni
+        sus textos (una sílaba larga solo tiene que dejar sitio a la siguiente). Devuelve ([x, …], ancho total)."""
+        m_letra, m_nombre, m_acorde = self._metricas
+        xs, x, libre = [], sangria, {}                    # libre: hasta dónde está ocupada cada fila
+        for g in grupos:
+            filas = []                                    # (fila, lo que ocupa a la izquierda de x, y a la derecha)
+            for p in g:
+                filas.append(("figura", 12 * z if p.get("alterada") else 0, (24 if p["col"] else 20) * z + (5 * z if p["puntillo"] else 0)))
+                if p.get("acorde"):
+                    filas.append(("acorde", 2, m_acorde.horizontalAdvance(p["acorde"]) + 8 * z))
+                if p["col"] and not p["ligada"]:
+                    if self._cantado(p["col"]):
+                        filas.append(("letra", 2, m_letra.horizontalAdvance(self._cantado(p["col"])) + 5 * z))
+                    if self.nombres:
+                        medio = max(m_nombre.horizontalAdvance(partituras.solfeo(self.notas[i][2], self.armadura)) for i in p["col"][:2]) / 2
+                        filas.append(("nombre", medio - 6 * z, medio + 9 * z))
+            x = max([x] + [libre[f] + izquierda for f, izquierda, _ in filas if f in libre])
+            xs.append(x)
+            for f in {f for f, _, _ in filas}:
+                libre[f] = x + max(derecha for g_, _, derecha in filas if g_ == f)
+        return xs, max(libre.values())
+
+    def _repartir(self, izq, der, z):
+        """Reparte los compases en sistemas entre `izq` y `der` sobre una cuadrícula igual en todos: las barras de
+        compás quedan unas debajo de otras. Caben tantos por línea como permita la mayoría (REGULARES); uno con
+        demasiadas notas ocupa varias casillas, y así no obliga a gastar papel en toda la partitura."""
+        f_acorde = self._fuente(15, z)
+        f_acorde.setBold(True)
+        self._metricas = [QFontMetrics(f) for f in (self._fuente(14, z, cursiva=True), self._fuente(12, z), f_acorde)]
+        izq += (44 + abs(self.armadura) * ANCHO_ALTERACION) * z   # clave y armadura
+        util, margen = der - izq, 14 * z                  # margen: de la barra a la primera figura
+        compases = []
+        for p in self._piezas():
+            if not compases or compases[-1][0][0]["compas"] != p["compas"]:
+                compases.append([])
+            if compases[-1] and compases[-1][-1][0]["q"] == p["q"]:
+                arriba = compases[-1][-1][0]              # suenan a la vez en los dos pentagramas del piano
+                arriba["fila"] = 0 if p["ligada"] else len(p["col"])   # los nombres, del grave al agudo
+                compases[-1][-1].append(p)
+            else:
+                compases[-1].append([p])
+        bloques = []                                      # (grupos, posiciones, ancho, sangría); un compás que no cabe en una línea, en varios
+        for grupos in compases:
+            while grupos:
+                sangria = margen + (34 * z if not bloques else 0)   # el 4/4, solo al principio
+                cuantos = len(grupos)
+                xs, ancho = self._medir(grupos, z, sangria)
+                while ancho > util and cuantos > 1:
+                    cuantos -= 1
+                    xs, ancho = self._medir(grupos[:cuantos], z, sangria)
+                bloques.append((grupos[:cuantos], xs, ancho, sangria))
+                grupos = grupos[cuantos:]
+                if grupos:
+                    bloques[-1][0][-1][-1]["abierto"] = True   # el compás sigue en la línea siguiente: sin barra
+        anchos = sorted(b[2] for b in bloques)
+        normal = anchos[min(len(anchos) - 1, int(len(anchos) * REGULARES))] if anchos else util
+        por_linea = max(2, min(8, int(util // normal)))   # con dos, la barra va en el centro o no hay: nunca gasta más que con una
+        casilla = util / por_linea
+
+        lineas, usadas = [], por_linea                    # cada línea: [[bloque, n.º de casillas], …]
+        for k, b in enumerate(bloques):
+            casillas = min(por_linea, max(1, math.ceil(b[2] / casilla - 1e-6)))
+            partido = b[0][-1][-1].get("abierto") or (k and bloques[k - 1][0][-1][-1].get("abierto"))
+            if partido:
+                casillas = por_linea
+            if usadas + casillas > por_linea:
+                if lineas:
+                    lineas[-1][-1][1] += por_linea - usadas   # el último llega hasta el margen
+                lineas.append([])
+                usadas = 0
+            lineas[-1].append([b, casillas])
+            usadas += casillas
+        sistemas = []
+        for linea in lineas:
+            sistemas.append([])
+            x0 = izq
+            for n, ((grupos, xs, ancho, sangria), casillas) in enumerate(linea):
+                fin, escala = x0 + casillas * casilla, (casillas * casilla - sangria) / (ancho - sangria)
+                xs = [x0 + sangria + (x - sangria) * escala for x in xs]
+                for g, x, siguiente in zip(grupos, xs, xs[1:] + [fin]):
+                    for p in g:
+                        p["x"], p["ancho"] = x, siguiente - x
+                grupos[0][0]["barra"] = n > 0
+                sistemas[-1] += [p for g in grupos for p in g]
+                x0 = fin
+        return sistemas or [[]]
 
     def _por_pagina(self, n, z):
         """Cuántos de `n` sistemas caben en cada página A4 con el tamaño `z` (la primera lleva el título)."""
@@ -345,7 +417,7 @@ class Pentagrama(QWidget):
         for s, piezas, base in zip(numeros, sistemas, bases):
             y = lambda pos: base - pos * e / 2
             ultimo = s == total - 1
-            fin = der if not ultimo or not piezas else min(der, piezas[-1]["x"] + piezas[-1]["ancho"] + 10 * z)
+            fin = der if not ultimo or not piezas else min(der, piezas[-1]["x"] + piezas[-1]["ancho"])
             g.setPen(linea)
             claves = (("sol", base), ("fa", base + 13 * e)) if self.piano else ((self.clave, base),)
             if self.piano:
@@ -361,7 +433,7 @@ class Pentagrama(QWidget):
                 if ultimo:
                     g.drawLine(QPointF(fin - 5 * z, ys(0)), QPointF(fin - 5 * z, ys(8)))
                     g.fillRect(QRectF(fin - 2.5 * z, ys(8), 2.5 * z, 4 * e), QColor(TINTA))
-                else:
+                elif not piezas[-1].get("abierto"):
                     g.drawLine(QPointF(fin, ys(0)), QPointF(fin, ys(8)))
                 g.setFont(musica)
                 g.drawText(QPointF(izq + 8 * z, ys(partituras.CLAVES[clave_staff][2])), G_CLAVE[clave_staff])
@@ -412,7 +484,7 @@ class Pentagrama(QWidget):
                     simbolo, pos = G_SILENCIO[p["silencio"]]
                     g.setFont(musica)
                     g.setPen(QColor(TINTA))
-                    g.drawText(QPointF(x + 4 * z, y(pos)), simbolo)
+                    g.drawText(QPointF(x, y(pos) + (13 * e if p["abajo"] else 0)), simbolo)
                     continue
                 cantado = "" if p.get("ligada") else self._cantado(col)   # el tramo ligado no repite la sílaba
                 if cantado:   # la letra, bajo el pentagrama y empezando en su nota; los nombres bajan una línea
@@ -422,14 +494,13 @@ class Pentagrama(QWidget):
                     g.setPen(QColor(SONANDO if canta_ya else TINTA))
                     g.drawText(QPointF(x - 2, base + texto_y + 13 * z), cantado)
                 for k, i in enumerate(col):
-                    ini, final, tono, _v = self.notas[i]
+                    tono = self.notas[i][2]
                     clave_nota = self._clave_nota(i)
                     base_nota = base + (13 * e if clave_nota == "fa" and self.piano else 0)
                     y_nota = lambda pos, b=base_nota: b - pos * e / 2
                     pos, _ = partituras.posicion(tono, clave_nota, self.armadura)
                     pos = max(-10, min(17, pos))           # fuera de ese margen no cabría en el sistema
-                    negras = p["negras"] or partituras.negras_en(final, self.tempos) - partituras.negras_en(ini, self.tempos)
-                    fig, puntillo = partituras.figura_y_puntillo(negras * 60 / self.bpm, self.bpm)
+                    fig, puntillo = p["fig"], p["puntillo"]   # las de la duración escrita: el compás suma 4 tiempos
                     letra_n, alt, octava = partituras.deletrear(tono, self.armadura)
                     vigente = estado.get((letra_n, octava), arm.get(letra_n, 0))
                     estado[(letra_n, octava)] = alt
@@ -465,6 +536,7 @@ class Pentagrama(QWidget):
                         g.drawRoundedRect(QRectF(x - 6 * z, y_nota(pos) - 1.1 * e, ancho + 12 * z, 2.2 * e), 3, 3)
                         if pantalla and self.insertar:      # cursor de introducción: ahí irá la próxima nota
                             g.fillRect(QRectF(x + p["ancho"] - 6 * z, y(9), 5 * z, 5 * e), QColor(15, 157, 143, 90))
+                    k += p.get("fila", 0)
                     if self.nombres and k < 2 and not p.get("ligada"):              # nombres bajo el pentagrama; en acordes, del grave al agudo
                         g.setFont(f_nombre)
                         g.setPen(color if i == sel else QColor(NOMBRE))   # azul: nunca se confunde con la letra

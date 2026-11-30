@@ -175,13 +175,21 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
              sobre=None):
     """Escribe nombre.notas.json, nombre.mid y nombre.musicxml sin pisar nada; con `sobre` (nombre base de una versión
     que ya existe), la reemplaza: así «Guardar» guarda sobre la misma partitura en vez de crear otra numerada.
-    El MIDI suena como se tocó (segundos reales); en el MusicXML, con cambios de tempo, cada nota va en su pulso
-    y cada cambio se escribe en su compás (♩ = …)."""
+    El MIDI suena como se tocó (segundos reales); el MusicXML lleva el mismo ritmo que se ve en la hoja (compases
+    de 4 tiempos exactos) y cada cambio de tempo se escribe en su compás (♩ = …)."""
     import pretty_midi
-    from music21 import clef, converter, harmony, key, metadata, pitch, tempo
+    from music21 import clef, converter, harmony, key, metadata, note, pitch, stream, tempo
     tempos = partituras.tempos_de(bpm, tempos)
     pulsos = lambda t: partituras.negras_en(t, tempos)
-    escritas = [[pulsos(a) * 60 / bpm, pulsos(b) * 60 / bpm, t, v] for a, b, t, v in notas] if len(tempos) > 1 else notas
+    escritas = [list(n) for n in notas]   # paralela a `notas`, con el ritmo escrito y a tempo fijo
+    # como en la hoja: el piano, en dos pentagramas y cada uno con su ritmo; si se eligió una clave, en uno con esa clave
+    dos_manos = piano and not clave and not any(letra)
+    pentagramas = [[i for i, n in enumerate(notas) if not dos_manos or (n[2] < 60) == abajo]
+                   for abajo in ((False, True) if dos_manos else (False,))]
+    for indices in pentagramas:
+        for q0, q1, col in partituras.ritmo([notas[i] for i in indices], tempos):
+            for k in col:
+                escritas[indices[k]][:2] = q0 * 60 / bpm, q1 * 60 / bpm
 
     carpeta = Path(carpeta)
     base = carpeta / sobre if sobre else rutas.ruta_unica(carpeta, nombre, ".mid", (".musicxml", ".notas.json")).with_suffix("")
@@ -194,26 +202,31 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
         inst.notes.append(pretty_midi.Note(velocity=max(1, min(127, int(amp * 127))), pitch=int(tono), start=ini, end=max(fin, ini + 0.03)))
     pm.instruments.append(inst)
     pm.write(str(p_mid))
-    p_vista = p_mid
-    if escritas is not notas:   # las notas en su pulso, a tempo fijo, solo para escribir la partitura
-        p_vista = Path(f"{base}.pulsos.mid.parcial")
-        pv = pretty_midi.PrettyMIDI(initial_tempo=bpm)
+    p_vista = Path(f"{base}.pulsos.mid.parcial")   # solo para escribir la partitura
+    pv = pretty_midi.PrettyMIDI(initial_tempo=bpm)
+    for indices in filter(None, pentagramas):
         iv = pretty_midi.Instrument(program=0)
-        iv.notes = [pretty_midi.Note(velocity=max(1, min(127, int(amp * 127))), pitch=int(tono), start=ini, end=max(fin, ini + 0.03))
-                    for ini, fin, tono, amp in escritas]
+        for i in {(escritas[i][0], escritas[i][2]): i for i in indices}.values():   # sin repetir un tono a la vez
+            ini, fin, tono, amp = escritas[i]
+            iv.notes.append(pretty_midi.Note(velocity=max(1, min(127, int(amp * 127))), pitch=int(tono), start=ini, end=fin))
         pv.instruments.append(iv)
-        pv.write(str(p_vista))
+    pv.write(str(p_vista))
     emitir("progreso", v=0.93, msg="Creando MusicXML")
 
     # Se cuantiza a semicorcheas, sin tresillos: los grupos irregulares que deduce music21 de una
     # interpretación real son casi siempre ruido y además hacen que MuseScore 4.7 se cierre al abrirlos.
     partitura = converter.parse(str(p_vista), format="midi", quarterLengthDivisors=(4,))
-    if p_vista is not p_mid:
-        p_vista.unlink(missing_ok=True)
+    p_vista.unlink(missing_ok=True)
     partitura.metadata = metadata.Metadata(title=titulo, composer="Transcripción automática · Partitura Libre")
     clave = clave or partituras.clave_adecuada(notas, voz=any(letra))   # automática: la misma que elige el editor
     elegida = {"sol": clef.TrebleClef, "sol8": clef.Treble8vbClef, "fa": clef.BassClef, "do3": clef.AltoClef, "do4": clef.TenorClef}.get(clave)
-    for parte in partitura.parts:
+    claves = [c for c, indices in zip((clef.TrebleClef, clef.BassClef), pentagramas) if indices] if dos_manos else [elegida]
+    largo = max((len(p.getElementsByClass("Measure")) for p in partitura.parts), default=0)
+    for parte, elegida in zip(partitura.parts, claves):
+        for n in range(len(parte.getElementsByClass("Measure")) + 1, largo + 1):   # la mano que acaba antes, en silencio
+            parte.getElementsByClass("Measure").last().rightBarline = None
+            parte.append(stream.Measure([note.Rest(quarterLength=4)], number=n))
+            parte.getElementsByClass("Measure").last().rightBarline = "final" if n == largo else None
         if elegida:
             for c in list(parte.recurse().getElementsByClass(clef.Clef)):
                 c.activeSite.remove(c)
@@ -236,7 +249,7 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
             m = compases.get(int(q // 4) + 1)
             if m is not None:
                 m.insert(q % 4, tempo.MetronomeMark(text=texto or partituras.indicacion(b), number=int(round(b))))
-        for t, raiz, tipo in acordes:   # cifrado americano encima del pentagrama (MuseScore puede mostrarlo en Do-Re-Mi)
+        for t, raiz, tipo in acordes if parte is partitura.parts[0] else []:   # cifrado americano encima del pentagrama (MuseScore puede mostrarlo en Do-Re-Mi)
             q = round(pulsos(t) * 4) / 4
             m = compases.get(int(q // 4) + 1)   # por número de compás (4/4): con voces, el offset de music21 se desplaza
             if m is not None:
@@ -246,16 +259,14 @@ def escribir(notas, bpm, carpeta, nombre, titulo, clave="", nombres=False, letra
         libres = {i for i, texto in enumerate(letra) if texto}
         sigue = False   # la sílaba anterior continúa en esta nota (acababa en guion)
         for n in parte.recurse().notes:
-            if n.tie is not None and n.tie.type != "start":
-                continue
-            if libres:  # la letra: cada figura recibe el texto de la nota detectada de ese tono más cercana en el tiempo
+            if isinstance(n, harmony.ChordSymbol) or n.tie is not None and n.tie.type != "start":
+                continue   # para music21 el cifrado también es una nota: se quedaría con la sílaba y no se vería
+            if libres:  # la letra de las notas escritas en esta figura: mismo tono y misma semicorchea
+                tonos = {p.midi for p in n.pitches}
                 t = float(n.getOffsetInHierarchy(partitura)) * 60 / bpm
-                versos = []
-                for p in n.pitches:
-                    i = min((i for i in libres if escritas[i][2] == p.midi), key=lambda i: abs(escritas[i][0] - t), default=None)
-                    if i is not None and abs(escritas[i][0] - t) <= 0.5:
-                        libres.discard(i)
-                        versos.append(letra[i])
+                suyas = sorted(i for i in libres if escritas[i][2] in tonos and abs(escritas[i][0] - t) < 7 / bpm)
+                libres.difference_update(suyas)
+                versos = [letra[i] for i in suyas]
                 if versos:
                     texto = " ".join(versos)
                     continua = texto.endswith("-")
