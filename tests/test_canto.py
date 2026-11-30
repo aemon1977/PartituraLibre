@@ -1,11 +1,13 @@
 """Notas de la voz con GAME (opcional): instalación, reparto del audio y vuelta a Basic Pitch. Las que usan el modelo
 solo corren si está descargado (Ajustes → GAME)."""
 import json
+import subprocess
+import sys
 import unittest
 import zipfile
 
-from partitura_libre import canto, descargas, partituras
-from tests.comun import Aislada, escribir_wav
+from partitura_libre import canto, descargas, partituras, rutas
+from tests.comun import Aislada, escribir_voz, escribir_wav
 from tests.test_partitura_flujo import ejecutar
 
 VOZ, NADA = 0.1, 0.0
@@ -96,7 +98,7 @@ class Reparto(unittest.TestCase):
 
 class EnLaPartitura(Aislada):
     def crear(self, nombre):
-        voz = escribir_wav(self.dir / f"{nombre}.wav", [(60, 0.8), (64, 0.8), (67, 0.8), (72, 0.8)])
+        voz = escribir_voz(self.dir / f"{nombre}.wav", [(60, 0.8), (64, 0.8), (67, 0.8), (72, 0.8)])
         eventos, codigo = ejecutar({"cmd": "transcribir", "audio": str(voz), "carpeta": str(self.dir), "nombre": nombre, "bpm": 75,
                                     "melodia": True, "palabras": [[k * 0.8 + 0.05, k * 0.8 + 0.6, t] for k, t in enumerate(["sol", "mar", "luz", "voz"])]})
         self.assertEqual(codigo, 0, eventos)
@@ -115,12 +117,24 @@ class EnLaPartitura(Aislada):
             self.assertAlmostEqual(n[0], k * 0.8, delta=0.1)
         self.assertEqual(d["letra"], ["sol", "mar", "luz", "voz"])
 
+    @unittest.skipUnless(canto.instalado(), "GAME no está descargado (Ajustes)")
+    def test_el_mismo_audio_da_siempre_las_mismas_notas(self):
+        """GAME parte de ruido al azar: sin fijar la semilla, cada vez que se abría salían otras notas (o ninguna).
+        Se nota con tonos puros, que no son una voz; con una voz, aun sin semilla, suele salir lo mismo."""
+        voz = escribir_wav(self.dir / "tonos.wav", [(67, 1.5), (69, 0.5), (71, 0.5)])
+        codigo = ("import sys, json; from partitura_libre import canto\n"
+                  "print('NOTAS', json.dumps(canto.detectar(sys.argv[1])[0]), file=sys.stderr)")
+        salidas = []
+        for _ in range(5):   # en procesos distintos, como en el programa
+            r = subprocess.run([sys.executable, "-s", "-c", codigo, str(voz)], env=rutas.entorno("partituras"), cwd=rutas.RAIZ,
+                               capture_output=True, text=True, encoding="utf-8", timeout=200)
+            salidas.append(next((l for l in r.stderr.splitlines() if l.startswith("NOTAS")), r.stderr[-1500:]))
+        self.assertTrue(salidas[0].startswith("NOTAS [["), salidas[0])
+        self.assertEqual(len(set(salidas)), 1, salidas)
+
     def test_si_game_falla_se_sigue_con_basic_pitch(self):
         """Modelos dañados: la partitura sale igual, y se dice con qué se hizo."""
-        import subprocess
-        import sys
-        from partitura_libre import rutas
-        voz = escribir_wav(self.dir / "voz.wav", [(60, 0.8), (64, 0.8)])
+        voz = escribir_voz(self.dir / "voz.wav", [(60, 0.8), (64, 0.8)])
         (self.dir / "canto").mkdir()
         for p in canto.PIEZAS:
             (self.dir / "canto" / f"{p}.onnx").write_bytes(b"roto")

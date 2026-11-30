@@ -25,6 +25,7 @@ SR = 44100
 CUADRO_S, SILENCIO, MIN_SILENCIO_S, ALREDEDOR_S = 0.02, 0.01, 0.2, 0.1   # silencio: −40 dB durante 0,2 s o más
 MIN_TRAMO_S, MAX_TRAMO_S, JUNTAR_S = 1.0, 30.0, 2.0
 PASOS, UMBRAL, RADIO = 8, 0.2, 2   # los que recomiendan sus autores
+SEMILLA = 0   # el modelo que separa las notas parte de ruido al azar: sin fijarla, cada vez saldrían otras
 HILOS = 4   # medido en un equipo de 24 núcleos ocupado: con 23 tardaba casi el triple
 
 
@@ -107,6 +108,7 @@ def detectar(audio, progreso=None, parar=lambda: False, limite=None):
         sr, total = f.samplerate, f.frames
         cuadro = int(round(sr * CUADRO_S))
         fuerza = [float(np.sqrt(np.mean(b.mean(axis=1) ** 2))) for b in f.blocks(blocksize=cuadro, dtype="float32", always_2d=True)]
+        equipo.onnxruntime().set_seed(SEMILLA)   # antes de abrir los modelos
         sesion = {p: equipo.sesion_onnx(CARPETA / f"{p}.onnx", HILOS) for p in PIEZAS}
         usar = lambda p, **e: sesion[p].run(None, e)
         umbral, notas = np.array(UMBRAL, np.float32), []

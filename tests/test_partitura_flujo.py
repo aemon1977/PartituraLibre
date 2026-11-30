@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from partitura_libre import partituras, rutas, tareas
-from tests.comun import ESCALA, Aislada, escribir_wav
+from tests.comun import ESCALA, Aislada, escribir_voz, escribir_wav
 
 PASO = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
@@ -69,7 +69,7 @@ class Flujo(Aislada):
 
     def test_modo_cancion_el_motor_da_una_linea_con_una_palabra_por_nota(self):
         """Por el motor real: con «melodia» la letra sale una palabra por nota y sin notas simultáneas."""
-        wav = escribir_wav(self.dir / "voz.wav", [(67, 1.5), (69, 0.5), (71, 0.5)])
+        wav = escribir_voz(self.dir / "voz.wav", [(67, 1.5), (69, 0.5), (71, 0.5)])
         palabras = [[0.0, 0.3, "no"], [0.5, 0.8, "be"], [1.0, 1.3, "re"], [1.55, 1.8, "sí"], [2.05, 2.3, "ya"]]
         eventos, codigo = ejecutar({"cmd": "transcribir", "audio": str(wav), "carpeta": str(self.dir), "nombre": "canción",
                                     "palabras": palabras, "melodia": True})
