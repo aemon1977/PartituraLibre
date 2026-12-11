@@ -1698,7 +1698,7 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
             } else if let Some(c) = &carpeta { // transcribir, regenerar o importar
                 let mut v = Map::new();
                 for k in ["midi", "musicxml", "notas", "bpm", "ia"] { if let Some(x) = r.get(k) { v.insert(k.into(), x.clone()); } }
-                if r.get("sobre").is_some_and(|s| !s.is_null()) {
+                if r["sobre"].as_bool() == Some(true) {
                     if let Ok(mut d) = proyectos::leer(c) {
                         if let Some(rs) = d.get_mut("resultados").and_then(Value::as_array_mut) {
                             for res in rs.iter_mut().filter(|x| x["tipo"] == "partitura" && x["notas"] == r["notas"]) {
@@ -1732,7 +1732,7 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
             e.barra = 1000.0;
             e.abrir_proyecto(carpeta);
             let aviso = std::mem::take(&mut e.sin_letra);
-            let m = if r.get("sobre").is_some_and(|s| !s.is_null()) {
+            let m = if r["sobre"].as_bool() == Some(true) {
                 format!("Guardada: {}, {} y sus notas.", r["musicxml"].as_str().unwrap_or(""), r["midi"].as_str().unwrap_or(""))
             } else {
                 let h = r["hasta"].as_f64().unwrap_or(0.0);

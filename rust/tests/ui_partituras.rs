@@ -484,7 +484,7 @@ fn captura_graba_detiene_y_convierte_con_un_motor_falso() {
     assert!(proyectos::leer(&carpeta).unwrap()["audio"].as_str().is_some_and(|a| !a.is_empty()));
 
     let nuevo = datos("minueto");
-    let guion = format!(r#"echo '{{"t":"progreso","v":0.5,"msg":"a mitad"}}'; cp '{}' 'CARPETA/toma.notas.json'; echo '{{"t":"fin","notas":"toma.notas.json","midi":"","musicxml":"","bpm":120,"n":3}}'"#, nuevo.display());
+    let guion = format!(r#"echo '{{"t":"progreso","v":0.5,"msg":"a mitad"}}'; cp '{}' 'CARPETA/toma.notas.json'; echo '{{"t":"fin","notas":"toma.notas.json","midi":"","musicxml":"","bpm":120,"n":3,"sobre":false}}'"#, nuevo.display());
     lanzar_y_esperar(&e, &carpeta, &guion);
     assert!(esperar(Duration::from_secs(20), || !pt.ocupada()));
     assert!(esperar(Duration::from_secs(5), || pt.vista().filas.len() > 10));
