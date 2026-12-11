@@ -90,7 +90,10 @@ fn compresion(texto: &str) -> f64 {
 fn pasada(ctx: &WhisperContext, muestras: &[f32], idioma: &str, aj: &Ajustes, cantada: bool, palabras: bool, base: f64,
           contexto: bool, vad: Option<&str>, vivo: &mut dyn FnMut(&Seg)) -> Result<Vec<Seg>, Fallo> {
     let mut st = ctx.create_state().map_err(mal)?;
-    let mut p = FullParams::new(if aj.haz > 1 {
+    // Voz cantada: decodificación voraz (mejor de 5). Con haz, whisper.cpp marca las palabras hasta 4 s fuera de
+    // sitio en la canción de prueba (p90 4,3 s frente a 1,4 s) y las primeras sílabas caen antes de la primera nota.
+    // (Se probó la alineación DTW de whisper.cpp: tiempos de 0,3 s, pero pierde frases enteras.)
+    let mut p = FullParams::new(if aj.haz > 1 && !cantada {
         SamplingStrategy::BeamSearch { beam_size: aj.haz, patience: -1.0 }
     } else {
         SamplingStrategy::Greedy { best_of: if aj.reintentos { 5 } else { 1 } }
@@ -136,6 +139,7 @@ fn pasada(ctx: &WhisperContext, muestras: &[f32], idioma: &str, aj: &Ajustes, ca
     }
     Ok(segs)
 }
+
 
 /// Estado que el callback de whisper.cpp recibe como `user_data`.
 struct Escucha<'a> {
