@@ -1,0 +1,143 @@
+// Spike 6.0b: cabecera con el tema real (referencia/ui/tema/ficha-tema.json) y una hoja pintada por Rust.
+
+import { Tema } from "tema.slint";
+
+// QPushButton del QSS: normal, primario, activo/desactivado, marcado.
+component Boton inherits Rectangle {
+    in property <string> texto;
+    in property <bool> primario;
+    in property <bool> activo: true;
+    in property <bool> marcado;
+    in property <length> relleno-h: 14px;
+    in property <length> relleno-v: 7px;
+    callback pulsado();
+    property <bool> encima: ta.has-hover && activo;
+    background: !activo ? (primario ? #17413f : #101d30)
+        : ta.pressed ? #16283f
+        : primario ? (encima ? #5eead4 : Tema.acento)
+        : marcado ? #17304b : encima ? #24426a : #1b3250;
+    border-radius: 7px;
+    border-width: primario ? 0px : 1px;
+    border-color: !activo ? #1a2b43 : (encima || marcado) ? Tema.acento : Tema.borde;
+    HorizontalLayout {
+        padding-left: root.relleno-h; padding-right: root.relleno-h; padding-top: root.relleno-v; padding-bottom: root.relleno-v;
+        Text {
+            text: root.texto;
+            font-size: 14px;
+            font-weight: root.primario ? 600 : 400;
+            color: !root.activo ? (root.primario ? #5b8a85 : #55677c)
+                : root.primario ? #06231f : root.marcado ? Tema.acento : Tema.texto;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea { enabled: root.activo; clicked => { root.pulsado(); } }
+}
+
+// QPushButton[clase="nav"]
+component Pestana inherits Rectangle {
+    in property <string> texto;
+    in property <bool> marcada;
+    callback pulsada();
+    background: ta.has-hover && !marcada ? #152841 : transparent;
+    min-width: medida.preferred-width + 52px;
+    medida := Text { text: root.texto; font-size: 15px; visible: false; }
+    HorizontalLayout {
+        padding-left: 18px; padding-right: 18px; padding-top: 14px; padding-bottom: 11px;
+        Text {
+            horizontal-alignment: center;
+            text: root.texto;
+            font-size: 15px;
+            font-weight: root.marcada ? 600 : 400;
+            color: root.marcada ? Tema.acento : ta.has-hover ? Tema.texto : Tema.tenue;
+        }
+    }
+    Rectangle { y: parent.height - 3px; height: 3px; background: root.marcada ? Tema.acento : transparent; }
+    ta := TouchArea { clicked => { root.pulsada(); } }
+}
+
+export component Ventana inherits Window {
+    title: "Partitura Libre";
+    background: Tema.fondo;
+    default-font-family: Tema.familia;
+    default-font-size: 14px;
+    preferred-width: 1536px;
+    preferred-height: 864px;
+    in property <image> hoja;
+    // tamaño real (lógico) de la zona de la hoja: Rust pinta la imagen con él para que salga 1:1
+    out property <length> ancho-hoja: zona.width;
+    out property <length> alto-hoja: zona.height;
+    in property <string> estado: "Listo";
+    in property <int> pestana: 0;
+    callback abrir();
+    callback pestana-elegida(int);
+
+    VerticalLayout {
+        spacing: 0px;
+        // barra superior (QWidget#barra): fondo PANEL, borde inferior 1px, margenes 16, espaciado 2
+        Rectangle {
+            height: 49px;
+            background: Tema.panel;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde; }
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 16px; spacing: 2px;
+                // QLabel «marca» de 153 px: la ♪ sale de Bravura (la fuente de sustitución de Qt depende del sistema)
+                Rectangle {
+                    width: 153px;
+                    Text { x: 1px; y: (parent.height - self.height) / 2 + 6px; text: "♪"; font-size: 14px; color: Tema.acento; font-family: "Bravura"; }
+                    Text { x: 21px; y: (parent.height - self.height) / 2; text: "Partitura Libre"; font-size: 18px; font-weight: 700; color: Tema.acento; }
+                }
+                Rectangle { width: 20px; }
+                for t[i] in ["Partituras", "Letras", "Lector", "Grabaciones / Proyectos", "Ajustes"] : Pestana {
+                    texto: t; marcada: root.pestana == i; pulsada => { root.pestana-elegida(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "Versión 1.10.1 · Todo se procesa en este equipo"; font-size: 13px; color: Tema.tenue; vertical-alignment: center; }
+            }
+        }
+        // barra de herramientas (QFrame#herramientas)
+        Rectangle {
+            height: 48px;
+            background: Tema.panel;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde; }
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 7px; spacing: 6px;
+                Boton { relleno-h: 11px; relleno-v: 6px; texto: "Nueva"; }
+                Boton { relleno-h: 11px; relleno-v: 6px; texto: "Abrir…"; pulsado => { root.abrir(); } }
+                Boton { relleno-h: 11px; relleno-v: 6px; texto: "Guardar"; primario: true; activo: false; }
+                Boton { relleno-h: 11px; relleno-v: 6px; texto: "Grabación"; marcado: true; }
+                Boton { relleno-h: 11px; relleno-v: 6px; texto: "Exportar"; primario: true; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.estado; color: Tema.tenue; font-size: 13px; vertical-alignment: center; }
+            }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            // tarjeta (QFrame#tarjeta) de la columna izquierda
+            Rectangle {
+                width: 543px;
+                Rectangle {
+                    x: 12px; y: 14px; width: 513px; height: 460px;
+                    background: Tema.tarjeta; border-radius: 10px; border-width: 1px; border-color: Tema.borde;
+                    Text { x: 16px; y: 14px; text: "1 · Grabar o importar"; font-size: 15px; font-weight: 600; color: Tema.acento; }
+                    Text { x: 16px; y: 48px; text: "Se guardará en: referencia/ui/spike"; font-size: 13px; color: Tema.tenue; }
+                }
+            }
+            // hoja: la pinta Rust (tiny-skia) a la escala de la ventana
+            zona := Rectangle {
+                background: Tema.mesa;
+                horizontal-stretch: 1;
+                Image { source: root.hoja; width: parent.width; height: parent.height; }
+            }
+        }
+    }
+}
+
+// Medida de texto con la fuente embebida (para compararla con rustybuzz y con Qt).
+export component Medida inherits Window {
+    in property <string> t;
+    in property <float> px: 14;
+    in property <int> peso: 400;
+    in property <bool> serif;
+    out property <length> ancho: txt.preferred-width;
+    txt := Text { text: root.t; font-size: root.px * 1px; font-weight: root.peso; font-family: root.serif ? "Noto Serif" : "Noto Sans"; }
+}

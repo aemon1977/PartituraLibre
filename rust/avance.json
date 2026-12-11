@@ -1,0 +1,118 @@
+{
+ "fases": [
+  [
+   "0 Referencias de Python",
+   3,
+   1.0
+  ],
+  [
+   "1 Lógica musical",
+   8,
+   1.0
+  ],
+  [
+   "2 Audio e infraestructura",
+   8,
+   1.0
+  ],
+  [
+   "3 Motores de IA y Whisper",
+   15,
+   1.0
+  ],
+  [
+   "4 Sustituir librosa, MIDI y MusicXML",
+   12,
+   1.0
+  ],
+  [
+   "5 Lector",
+   5,
+   1.0
+  ],
+  [
+   "6.0 Referencias visuales",
+   3,
+   1.0
+  ],
+  [
+   "6.0b Prueba técnica de Slint",
+   3,
+   1.0
+  ],
+  [
+   "6.1 Motor del pentagrama",
+   10,
+   1.0
+  ],
+  [
+   "6.2 Ventana, Proyectos y Ajustes",
+   7,
+   [
+    [
+     "Ventana y tema",
+     1
+    ],
+    [
+     "Pantalla Proyectos",
+     1
+    ],
+    [
+     "Pantalla Ajustes",
+     1
+    ],
+    [
+     "Diálogos y cierre",
+     1
+    ],
+    [
+     "Capturas comparadas con Python",
+     1
+    ],
+    [
+     "Tests del agente",
+     1
+    ],
+    [
+     "Verificación final",
+     1
+    ]
+   ]
+  ],
+  [
+   "6.3 Partituras y grabación",
+   14,
+   {
+    "lineas": [
+     4011,
+     3000
+    ],
+    "capturas": "partituras",
+    "verificado": true
+   }
+  ],
+  [
+   "6.4 Letras y Lector (interfaz)",
+   7,
+   {
+    "lineas": [
+     7114,
+     1500
+    ],
+    "capturas": "letras|lector|menu-letra",
+    "verificado": true
+   }
+  ],
+  [
+   "7 Empaquetado",
+   5,
+   {
+    "archivos": [
+     "empaquetar.sh",
+     ".github/workflows/windows.yml",
+     "dist/*-linux-x64.tar.gz"
+    ]
+   }
+  ]
+ ]
+}

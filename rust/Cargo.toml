@@ -1,0 +1,49 @@
+[package]
+name = "PartituraLibre-rust"
+version = "1.10.1"
+edition = "2024"
+
+[dependencies]
+cpal = "0.18.2"
+ndarray = "0.17.2"
+ort = { version = "2.0.0-rc.15", features = ["ndarray"] }
+slint = "1.19.1"
+whisper-rs = "0.16.0"
+whisper-rs-sys = "0.15.0"
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order"] }
+symphonia = { version = "0.6.1", features = ["all-formats", "all-codecs"] }
+rubato = "5.1.0"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+sha2 = "0.11.3"
+libc = "0.2.191"
+realfft = "3.5.1"
+rustfft = "6.4.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+flate2 = "1.1.11"
+midly = "0.5.3"
+zip = { version = "9.0.1", default-features = false, features = ["deflate-flate2"] }
+quick-xml = "0.41.0"
+krilla = "0.8.2"
+rfd = "0.18.0"
+tiny-skia = "0.12.0"
+ttf-parser = "0.25.1"
+rustybuzz = "0.20.1"
+
+[[bin]]
+name = "PartituraLibre"
+path = "src/principal.rs"
+
+[lib]
+name = "partitura_libre"
+path = "src/lib.rs"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_UI_WindowsAndMessaging"] }

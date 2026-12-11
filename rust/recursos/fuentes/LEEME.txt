@@ -1,0 +1,7 @@
+Fuentes embebidas (la interfaz y el PDF no dependen de las del sistema). Todas con licencia SIL OFL 1.1.
+- Bravura.otf: notacion SMuFL (Steinberg), ver Bravura-OFL.txt.
+  Licencia: SIL Open Font License 1.1 (https://openfontlicense.org), copyright The Noto Project Authors.
+- DejaVuSans.ttf: solo para ♯ ♭ ♩ en textos (la fuente de sustitución que usa Qt en la referencia); licencia Bitstream Vera / dominio público, ver DejaVu-licencia.txt.
+- DejaVuSansMono.ttf (6.2): la monoespaciada del informe de diagnóstico y de la tabla de tamaños (columnas alineadas con espacios); misma licencia que DejaVuSans.ttf.
+- Iconos de la interfaz (decisión 6.2): NO se embebe Noto Sans Symbols2 (0,65 MB). DejaVu Sans, ya embebida, trae ▶ ■ ↑ ↓ ◀ ✎ ✕ ⚠ ≈ (y Slint la usa sola como respaldo de Noto Sans);
+  solo faltan ⏪ ⏩, que el componente `Icono` (src/ui/tema.slint) dibuja como `Path` (dos triángulos). Prueba: `iconos_dibujados_y_glifos_de_respaldo` (referencia/ui/rust/iconos.png).

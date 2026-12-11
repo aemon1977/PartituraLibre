@@ -1,0 +1,227 @@
+// Página Letras (letras.py + captura.py). Fina: el estado y la lógica están en src/ui/ctrl/letras.rs y captura.rs;
+// aquí solo hay propiedades de entrada y callbacks.
+import { Tema, Boton, ClaseBoton, Etiqueta, ClaseEtiqueta, Tarjeta, Columna, Casilla, Campo, Barra, ClaseBarra, Desplegable, Radio, AreaEditable } from "tema.slint";
+
+export global LetrasEstado {
+    // columna izquierda: entrada
+    in-out property <string> nombre;
+    in property <[string]> micros;
+    in property <int> micro;
+    in property <bool> micro-activo;
+    in property <bool> actualizar-activo: true;
+    in property <string> probar-texto: "Probar nivel";
+    in property <bool> probar-activo;
+    in property <bool> sistema-visible;
+    in property <bool> sistema-activo;
+    in property <float> nivel;
+    in property <int> nivel-clase;
+    in property <string> reloj: "00:00:00";
+    in property <string> captura-texto;
+    in property <int> captura-clase;
+    in property <bool> grabar-activo;
+    in property <string> pausa-texto: "Pausar";
+    in property <bool> pausa-activo;
+    in property <bool> detener-activo;
+    in property <bool> descartar-activo;
+    in-out property <bool> en-vivo: true;
+    in property <bool> en-vivo-activo: true;
+    in property <bool> importar-activo: true;
+    // columna izquierda: transcribir
+    in property <[string]> modelos;
+    in property <int> modelo-actual;
+    in property <bool> modelo-activo: true;
+    in property <string> modelo-info;
+    in property <bool> descargar-activo;
+    in property <[string]> idiomas;
+    in property <int> idioma-actual;
+    in property <bool> cantada;
+    in-out property <bool> separar: true;
+    in property <bool> separar-activo;
+    in property <bool> separador-visible;
+    in property <bool> separador-activo: true;
+    in property <string> separador-texto;
+    in property <string> consejo;
+    in property <string> toma-negrita;
+    in property <string> toma: "Ninguna toma abierta.";
+    in property <bool> transcribir-activo;
+    in property <bool> cancelar-activo;
+    in property <bool> oir-activo;
+    in property <float> barra;
+    in property <string> estado;
+    in property <int> clase-estado;
+    // derecha: texto
+    in-out property <bool> marcas: true;
+    in-out property <string> buscar;
+    in-out property <string> texto;
+    in property <int> poner-n;
+    in property <bool> solo-lectura;
+    in property <string> nota;
+    in property <bool> copiar-activo;
+    in property <bool> exportar-activo;
+    in property <bool> guardar-activo;
+    in property <int> seleccion-inicio;
+    in property <int> seleccion-fin;
+    in property <int> seleccion-n;
+
+    callback nombre-cambiado(string);
+    callback micro-elegido(int);
+    callback micros-actualizar();
+    callback probar();
+    callback sistema();
+    callback grabar();
+    callback pausar();
+    callback detener-grabacion();
+    callback descartar();
+    callback en-vivo-cambiado(bool);
+    callback importar();
+    callback modelo-elegido(int);
+    callback descargar();
+    callback idioma-elegido(int);
+    callback cantada-cambiado(bool);
+    callback separar-cambiado(bool);
+    callback descargar-separador();
+    callback transcribir();
+    callback cancelar();
+    callback escuchar();
+    callback marcas-cambiado(bool);
+    callback buscar-siguiente(string);
+    callback texto-editado(string);
+    callback abrir-texto();
+    callback exportar();
+    callback guardar();
+}
+
+export component PaginaLetras inherits Rectangle {
+    background: Tema.fondo;
+    property <int> poner-n: LetrasEstado.poner-n;
+    property <int> seleccion-n: LetrasEstado.seleccion-n;
+    changed poner-n => { area.al-final(); }
+    changed seleccion-n => { area.seleccionar(LetrasEstado.seleccion-inicio, LetrasEstado.seleccion-fin); }
+    VerticalLayout {
+        padding-left: 22px; padding-right: 22px; padding-top: 18px; padding-bottom: 18px; spacing: 12px;
+        Etiqueta { text: "Letras"; clase: ClaseEtiqueta.titulo; }
+        Etiqueta { text: "De voz a texto, en tu equipo y sin conexión: dicta, graba o importa un audio y corrige el resultado."; clase: ClaseEtiqueta.tenue; }
+        HorizontalLayout {
+            vertical-stretch: 1; spacing: 14px;
+            Columna {
+                width: 619px; espaciado: 14px;
+                Tarjeta {
+                    titulo: "1 · Grabar, dictar o importar";
+                    Campo { texto <=> LetrasEstado.nombre; ayuda: "Nombre de la toma (opcional)"; editado(t) => { LetrasEstado.nombre-cambiado(t); } }
+                    Etiqueta { text: "Entrada de audio"; clase: ClaseEtiqueta.tenue; }
+                    Desplegable { opciones: LetrasEstado.micros; actual: LetrasEstado.micro; activo: LetrasEstado.micro-activo; elegida(i) => { LetrasEstado.micro-elegido(i); } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Boton { texto: "Actualizar"; activo: LetrasEstado.actualizar-activo; pulsado => { LetrasEstado.micros-actualizar(); } }
+                        Boton { texto: LetrasEstado.probar-texto; activo: LetrasEstado.probar-activo; pulsado => { LetrasEstado.probar(); } }
+                        if LetrasEstado.sistema-visible: Boton { texto: "Sonido del equipo"; activo: LetrasEstado.sistema-activo; pulsado => { LetrasEstado.sistema(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "Nivel"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Barra { valor: LetrasEstado.nivel; height: 17px; clase: LetrasEstado.nivel-clase == 1 ? ClaseBarra.alto : LetrasEstado.nivel-clase == 2 ? ClaseBarra.bajo : ClaseBarra.normal; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: LetrasEstado.reloj; font-family: Tema.mono; font-size: 26px; font-weight: 600; color: Tema.texto; vertical-alignment: center; min-width: 126px; }
+                        Etiqueta {
+                            horizontal-stretch: 1; text: LetrasEstado.captura-texto; vertical-alignment: center;
+                            clase: LetrasEstado.captura-clase == 1 ? ClaseEtiqueta.aviso : LetrasEstado.captura-clase == 2 ? ClaseEtiqueta.error : ClaseEtiqueta.tenue;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Boton { horizontal-stretch: 1; texto: "●  Grabar"; clase: ClaseBoton.primario; activo: LetrasEstado.grabar-activo; pulsado => { LetrasEstado.grabar(); } }
+                        Boton { texto: LetrasEstado.pausa-texto; activo: LetrasEstado.pausa-activo; pulsado => { LetrasEstado.pausar(); } }
+                        Boton { texto: "■  Detener"; activo: LetrasEstado.detener-activo; pulsado => { LetrasEstado.detener-grabacion(); } }
+                        Boton { texto: "Descartar"; clase: ClaseBoton.peligro; activo: LetrasEstado.descartar-activo; pulsado => { LetrasEstado.descartar(); } }
+                    }
+                    Casilla { texto: "Transcribir mientras hablo (borrador)"; marcada <=> LetrasEstado.en-vivo; cambiada(si) => { LetrasEstado.en-vivo-cambiado(si); } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "¿Ya tienes la voz en un archivo?"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Boton { texto: "Importar audio o vídeo…"; activo: LetrasEstado.importar-activo; pulsado => { LetrasEstado.importar(); } }
+                    }
+                }
+                Tarjeta {
+                    titulo: "2 · Transcribir";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "Modelo"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Desplegable { horizontal-stretch: 1; opciones: LetrasEstado.modelos; actual: LetrasEstado.modelo-actual; activo: LetrasEstado.modelo-activo; elegida(i) => { LetrasEstado.modelo-elegido(i); } }
+                        Boton { texto: "Descargar modelo"; activo: LetrasEstado.descargar-activo; pulsado => { LetrasEstado.descargar(); } }
+                    }
+                    Etiqueta { text: LetrasEstado.modelo-info; clase: ClaseEtiqueta.tenue; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "Idioma"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Desplegable { horizontal-stretch: 1; opciones: LetrasEstado.idiomas; actual: LetrasEstado.idioma-actual; elegida(i) => { LetrasEstado.idioma-elegido(i); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Radio { texto: "Voz hablada"; marcado: !LetrasEstado.cantada; elegido => { LetrasEstado.cantada-cambiado(false); } }
+                        Radio { texto: "Voz cantada (modo de prueba)"; marcado: LetrasEstado.cantada; elegido => { LetrasEstado.cantada-cambiado(true); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if LetrasEstado.cantada: Etiqueta {
+                        text: "Voz cantada: la música, los coros y los instrumentos confunden al modelo. Los versos poco fiables se marcan con ⚠ para que los revises; no hay separación de voz e instrumentos. Mejor con voz sola. Si la canción suena en este equipo, elige «Sonido del equipo» como entrada en vez del micrófono.";
+                        clase: ClaseEtiqueta.aviso;
+                    }
+                    if LetrasEstado.cantada: HorizontalLayout {
+                        spacing: 8px;
+                        Casilla { texto: "Separar la voz de la música antes de transcribir"; marcada <=> LetrasEstado.separar; cambiada(si) => { LetrasEstado.separar-cambiado(si); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        if LetrasEstado.separador-visible: Boton { texto: LetrasEstado.separador-texto; activo: LetrasEstado.separador-activo; pulsado => { LetrasEstado.descargar-separador(); } }
+                    }
+                    if LetrasEstado.cantada: Etiqueta { text: LetrasEstado.consejo; clase: ClaseEtiqueta.tenue; }
+                    if LetrasEstado.toma-negrita != "": HorizontalLayout {
+                        spacing: 0px;
+                        Etiqueta { text: LetrasEstado.toma-negrita; clase: ClaseEtiqueta.tenue; negrita: true; ajustar: false; }
+                        Etiqueta { text: LetrasEstado.toma; clase: ClaseEtiqueta.tenue; ajustar: false; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if LetrasEstado.toma-negrita == "": Etiqueta { text: LetrasEstado.toma; clase: ClaseEtiqueta.tenue; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Boton { horizontal-stretch: 1; texto: "Transcribir"; clase: ClaseBoton.primario; activo: LetrasEstado.transcribir-activo; pulsado => { LetrasEstado.transcribir(); } }
+                        Boton { texto: "Cancelar"; activo: LetrasEstado.cancelar-activo; pulsado => { LetrasEstado.cancelar(); } }
+                        Boton { texto: "Escuchar audio"; activo: LetrasEstado.oir-activo; pulsado => { LetrasEstado.escuchar(); } }
+                    }
+                    Barra { valor: LetrasEstado.barra; height: 17px; }
+                    Etiqueta {
+                        text: LetrasEstado.estado; min-height: 18px;
+                        clase: LetrasEstado.clase-estado == 1 ? ClaseEtiqueta.aviso : LetrasEstado.clase-estado == 2 ? ClaseEtiqueta.error : ClaseEtiqueta.tenue;
+                    }
+                }
+            }
+            Tarjeta {
+                horizontal-stretch: 1;
+                titulo: "3 · Revisar y exportar la letra";
+                HorizontalLayout {
+                    spacing: 8px;
+                    Casilla { texto: "Marcas de tiempo"; marcada <=> LetrasEstado.marcas; cambiada(si) => { LetrasEstado.marcas-cambiado(si); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Campo { width: 140px; texto <=> LetrasEstado.buscar; ayuda: "Buscar en el texto…"; aceptado => { LetrasEstado.buscar-siguiente(self.texto); } }
+                    Boton { texto: "Siguiente"; pulsado => { LetrasEstado.buscar-siguiente(LetrasEstado.buscar); } }
+                }
+                area := AreaEditable {
+                    vertical-stretch: 1;
+                    texto <=> LetrasEstado.texto; solo-lectura: LetrasEstado.solo-lectura;
+                    vacio: "Aquí aparecerá la transcripción. Puedes corregirla libremente: una línea por frase.";
+                    editado(t) => { LetrasEstado.texto-editado(t); }
+                }
+                Etiqueta { text: LetrasEstado.nota; clase: ClaseEtiqueta.tenue; min-height: 18px; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Boton { texto: "Copiar todo"; activo: LetrasEstado.copiar-activo; pulsado => { area.copiar-todo(); } }
+                    Boton { texto: "Abrir texto…"; pulsado => { LetrasEstado.abrir-texto(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Boton { texto: "Exportar…"; activo: LetrasEstado.exportar-activo; pulsado => { LetrasEstado.exportar(); } }
+                    Boton { texto: "Guardar"; clase: ClaseBoton.primario; activo: LetrasEstado.guardar-activo; pulsado => { LetrasEstado.guardar(); } }
+                }
+            }
+        }
+    }
+}

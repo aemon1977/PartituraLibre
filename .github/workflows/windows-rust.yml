@@ -1,0 +1,70 @@
+# Paquete de Windows 11 x64 de la versión Rust. Se compila en una máquina Windows de GitHub porque
+# ort-sys no trae binarios para compilar en cruzado desde Linux. Lanzar a mano (Actions → Run workflow)
+# o al publicar una versión; deja el .zip como artefacto (y lo sube a la versión si la hay).
+name: Paquete Windows (Rust)
+
+on:
+  push:
+    branches: [rust]
+    paths: ["rust/**", ".github/workflows/windows-rust.yml"]
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compilar
+        run: cargo build --release --bins
+      - name: Montar la carpeta portable
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          $d = "paquete\PartituraLibre"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          foreach ($b in "PartituraLibre", "notas", "voz", "separar") { Copy-Item "target\release\$b.exe" $d }
+          Copy-Item recursos -Destination $d -Recurse
+          Copy-Item ..\LICENSE $d
+          foreach ($c in "models", "data", "config", "logs", "temp") {
+            New-Item -ItemType Directory -Force "$d\$c" | Out-Null
+            "Partitura Libre guarda aqui sus archivos. Se puede borrar junto con toda la carpeta." | Out-File "$d\$c\LEEME.txt" -Encoding utf8
+          }
+          "VERSION=$v" | Out-File -Append $env:GITHUB_ENV
+      - name: Probar el paquete en una carpeta nueva
+        shell: pwsh
+        run: |
+          $prueba = Join-Path $env:RUNNER_TEMP "prueba ñ"
+          New-Item -ItemType Directory -Force $prueba | Out-Null
+          Copy-Item paquete\PartituraLibre $prueba -Recurse
+          $d = Join-Path $prueba "PartituraLibre"
+          # Subsistema «windows»: sin consola, así que el informe se lee de la salida redirigida.
+          $p = Start-Process -FilePath "$d\PartituraLibre.exe" -ArgumentList "--diagnostico" -Wait -NoNewWindow -PassThru `
+               -RedirectStandardOutput "$env:RUNNER_TEMP\diag.txt"
+          Get-Content "$env:RUNNER_TEMP\diag.txt" -Encoding utf8
+          if (-not (Select-String -Path "$env:RUNNER_TEMP\diag.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "El paquete no arranca" }
+      - name: Comprimir
+        shell: pwsh
+        run: |
+          Push-Location paquete
+          7z a -tzip -mx=5 "..\PartituraLibre-$env:VERSION-windows11-x64.zip" PartituraLibre | Out-Null
+          Pop-Location
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PartituraLibre-windows11-x64
+          path: rust/PartituraLibre-*-windows11-x64.zip
+      - name: Subir a la versión
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" (Get-Item PartituraLibre-*-windows11-x64.zip).FullName --clobber

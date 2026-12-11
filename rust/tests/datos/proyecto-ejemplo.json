@@ -1,0 +1,26 @@
+{
+ "nombre": "Una_de_arroz_v0",
+ "tipo": "partitura",
+ "creado": "2026-11-30T11:04:32",
+ "audio": "Una_de_arroz_v0.mp3",
+ "origen": "importado",
+ "estado": "grabado",
+ "incompleta": false,
+ "avisos": [],
+ "resultados": [
+  {
+   "tipo": "letra",
+   "fecha": "2026-11-30T11:13:23",
+   "segmentos": "Una_de_arroz_v0.letra.json",
+   "texto": "Una_de_arroz_v0.txt"
+  },
+  {
+   "tipo": "partitura",
+   "fecha": "2026-11-30T11:13:40",
+   "midi": "Una_de_arroz_v0.mid",
+   "musicxml": "Una_de_arroz_v0.musicxml",
+   "notas": "Una_de_arroz_v0.notas.json",
+   "bpm": 96
+  }
+ ]
+}

@@ -1,0 +1,57 @@
+// Ventana principal (ventana.py): barra superior con la marca, las cinco pestañas y la versión, y la pila de páginas.
+import { Tema, Pestana } from "tema.slint";
+import { CapaModal, ModalEstado } from "dialogos.slint";
+import { PaginaProyectos, PaginaAjustes } from "paginas.slint";
+import { PaginaPartituras, PartiturasEstado } from "partituras.slint";
+import { PaginaLetras } from "letras.slint";
+import { PaginaLector } from "lector.slint";
+
+export component Aplicacion inherits Window {
+    title: "Partitura Libre";
+    icon: @image-url("../../recursos/icono.svg");
+    background: Tema.fondo;
+    default-font-family: Tema.familia;
+    default-font-size: 14px;
+    preferred-width: 1360px;
+    preferred-height: 860px;
+    min-width: 900px;
+    in-out property <int> pestana: 0;
+    in property <string> version: "1.10.1";
+    out property <length> desplazamiento-x-ajustes: ajustes.desplazamiento-x;
+    callback pestana-elegida(int);
+
+    VerticalLayout {
+        spacing: 0px;
+        // QWidget#barra: fondo PANEL, borde inferior 1px, márgenes 16, espaciado 2
+        Rectangle {
+            height: 49px;
+            background: Tema.panel;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde; }
+            HorizontalLayout {
+                padding-left: 16px; padding-right: 16px; spacing: 2px;
+                // marca de 153 px: la ♪ sale de Bravura (la fuente de sustitución de Qt depende del sistema)
+                Rectangle {
+                    width: 153px;
+                    Text { x: 1px; y: (parent.height - self.height) / 2 + 6px; text: "♪"; font-size: 14px; color: Tema.acento; font-family: "Bravura"; }
+                    Text { x: 21px; y: (parent.height - self.height) / 2; text: "Partitura Libre"; font-size: 18px; font-weight: 700; color: Tema.acento; }
+                }
+                Rectangle { width: 20px; }
+                for t[i] in ["Partituras", "Letras", "Lector", "Grabaciones / Proyectos", "Ajustes"]: Pestana {
+                    texto: t; marcada: root.pestana == i; pulsada => { root.pestana-elegida(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "Versión " + root.version + " · Todo se procesa en este equipo"; font-size: 13px; color: Tema.tenue; vertical-alignment: center; }
+            }
+        }
+        // pila de páginas
+        Rectangle {
+            vertical-stretch: 1;
+            partituras := PaginaPartituras { visible: root.pestana == 0; }
+            PaginaLetras { visible: root.pestana == 1; }
+            PaginaLector { visible: root.pestana == 2; }
+            if root.pestana == 3: PaginaProyectos { }
+            ajustes := PaginaAjustes { visible: root.pestana == 4; }
+        }
+    }
+    if ModalEstado.visible: CapaModal { x: 0; y: 0; width: root.width; height: root.height; }
+}

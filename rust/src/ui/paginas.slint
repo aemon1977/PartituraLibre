@@ -1,0 +1,227 @@
+// Páginas Proyectos y Ajustes (proyectos.py, ajustes.py). Los .slint son finos: todo el estado y la lógica
+// están en los controladores de Rust (src/ui/ctrl/); aquí solo hay propiedades de entrada y callbacks.
+import { Tema, Boton, ClaseBoton, Etiqueta, ClaseEtiqueta, Tarjeta, Columna, Tabla, Casilla, AreaTexto } from "tema.slint";
+
+export struct FilaModelo { nombre: string, descripcion: string, tamano: string, puesto: bool }
+
+export global ProyectosEstado {
+    in property <[string]> columnas: ["Nombre", "Tipo", "Fecha", "Audio", "Resultados", "Ubicación"];
+    in property <[length]> anchos;
+    in property <[[string]]> filas;
+    in property <int> seleccion: -1;
+    in property <string> pie;
+    in property <bool> abrir-activo;
+    in property <bool> eliminar-activo;
+    callback elegir(int);
+    callback abrir();
+    callback ver-carpeta();
+    callback exportar();
+    callback actualizar();
+    callback eliminar();
+}
+
+export global AjustesEstado {
+    in property <[FilaModelo]> modelos;
+    in property <string> texto-editor;
+    in property <string> ms-bajar;
+    in property <bool> ms-bajar-activo;
+    in property <bool> ms-quitar-activo;
+    in property <bool> ms-abrir-activo;
+    in property <string> texto-audiveris;
+    in property <string> av-bajar;
+    in property <bool> av-bajar-activo;
+    in property <bool> av-quitar-activo;
+    in property <string> diag-texto;
+    in property <bool> diag-activo: true;
+    in property <string> contenido;
+    in property <string> raiz;
+    in property <string> version;
+    in property <string> licencias;
+    in property <string> texto-actualizacion;
+    in property <bool> act-activo: true;
+    in-out property <bool> auto-actualizar;
+    in-out property <bool> solo-actualizar;
+    callback bajar-modelo(int);
+    callback borrar-modelo(int);
+    callback ms-bajar-pulsado();
+    callback ms-elegir();
+    callback ms-quitar();
+    callback ms-abrir();
+    callback av-bajar-pulsado();
+    callback av-quitar();
+    callback diagnosticar();
+    callback abrir-logs();
+    callback medir();
+    callback vaciar();
+    callback abrir-raiz();
+    callback desinstalar();
+    callback buscar-actualizacion();
+    callback auto-cambiado(bool);
+    callback solo-cambiado(bool);
+    callback abrir-enlace(string);
+}
+
+export component PaginaProyectos inherits Rectangle {
+    background: Tema.fondo;
+    VerticalLayout {
+        padding-left: 22px; padding-right: 22px; padding-top: 18px; padding-bottom: 18px; spacing: 12px;
+        Etiqueta { text: "Grabaciones y proyectos"; clase: ClaseEtiqueta.titulo; }
+        Etiqueta { text: "Cada toma conserva su audio original junto a las partituras y letras creadas a partir de él."; clase: ClaseEtiqueta.tenue; }
+        Tarjeta {
+            vertical-stretch: 1;
+            Tabla {
+                vertical-stretch: 1;
+                columnas: ProyectosEstado.columnas; anchos: ProyectosEstado.anchos; filas: ProyectosEstado.filas;
+                seleccion: ProyectosEstado.seleccion;
+                elegida(i) => { ProyectosEstado.elegir(i); }
+                doble(i) => { ProyectosEstado.elegir(i); ProyectosEstado.abrir(); }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Boton { texto: "Abrir"; clase: ClaseBoton.primario; activo: ProyectosEstado.abrir-activo; pulsado => { ProyectosEstado.abrir(); } }
+                Boton { texto: "Ver carpeta"; activo: ProyectosEstado.abrir-activo; pulsado => { ProyectosEstado.ver-carpeta(); } }
+                Boton { texto: "Exportar copia a…"; activo: ProyectosEstado.abrir-activo; pulsado => { ProyectosEstado.exportar(); } }
+                Rectangle { horizontal-stretch: 1; }
+                Boton { texto: "Actualizar"; pulsado => { ProyectosEstado.actualizar(); } }
+                Boton { texto: "Eliminar…"; clase: ClaseBoton.peligro; activo: ProyectosEstado.eliminar-activo; pulsado => { ProyectosEstado.eliminar(); } }
+            }
+            Etiqueta { text: ProyectosEstado.pie; clase: ClaseEtiqueta.tenue; }
+        }
+    }
+}
+
+// Una columna de la rejilla de modelos: sus celdas miden 36 de alto y la columna toma el ancho de la más ancha.
+component CeldaModelo inherits Rectangle {
+    height: 36px;
+    HorizontalLayout { @children }
+}
+
+export component PaginaAjustes inherits Rectangle {
+    background: Tema.fondo;
+    out property <length> desplazamiento-x: columna.desplazamiento-x;
+    VerticalLayout {
+        padding-left: 22px; padding-right: 14px; padding-top: 18px; padding-bottom: 18px; spacing: 12px;
+        Etiqueta { text: "Ajustes"; clase: ClaseEtiqueta.titulo; }
+        columna := Columna {
+            vertical-stretch: 1;
+            Tarjeta {
+                titulo: "Modelos de voz (Letras)";
+                Etiqueta { text: "Se descargan solo cuando tú lo pides y se guardan en models/. Tamaños y memoria aproximados; todos funcionan en CPU."; clase: ClaseEtiqueta.tenue; }
+                HorizontalLayout {
+                    spacing: 14px;
+                    VerticalLayout {
+                        spacing: 10px;
+                        for m in AjustesEstado.modelos: CeldaModelo { Etiqueta { text: m.nombre; negrita: true; ajustar: false; vertical-alignment: center; } }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1; spacing: 10px;
+                        for m in AjustesEstado.modelos: CeldaModelo { Etiqueta { text: m.descripcion; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; } }
+                    }
+                    VerticalLayout {
+                        spacing: 10px;
+                        for m in AjustesEstado.modelos: CeldaModelo { Etiqueta { text: m.tamano; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; } }
+                    }
+                    VerticalLayout {
+                        spacing: 10px;
+                        for m in AjustesEstado.modelos: CeldaModelo {
+                            Etiqueta {
+                                text: m.puesto ? "Descargado" : "No descargado"; ajustar: false; vertical-alignment: center;
+                                clase: m.puesto ? ClaseEtiqueta.normal : ClaseEtiqueta.tenue;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: 10px;
+                        for m[i] in AjustesEstado.modelos: CeldaModelo {
+                            Boton {
+                                texto: m.puesto ? "Borrar" : "Descargar"; clase: m.puesto ? ClaseBoton.peligro : ClaseBoton.normal;
+                                pulsado => { if m.puesto { AjustesEstado.borrar-modelo(i); } else { AjustesEstado.bajar-modelo(i); } }
+                            }
+                        }
+                    }
+                }
+            }
+            Tarjeta {
+                titulo: "MuseScore Studio (opcional)";
+                Etiqueta { text: AjustesEstado.texto-editor; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Boton { texto: AjustesEstado.ms-bajar; activo: AjustesEstado.ms-bajar-activo; pulsado => { AjustesEstado.ms-bajar-pulsado(); } }
+                    Boton { texto: "Usar un MuseScore ya instalado…"; pulsado => { AjustesEstado.ms-elegir(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Boton { texto: "Abrir MuseScore"; activo: AjustesEstado.ms-abrir-activo; pulsado => { AjustesEstado.ms-abrir(); } }
+                    Boton { texto: "Quitar la copia portable"; clase: ClaseBoton.peligro; activo: AjustesEstado.ms-quitar-activo; pulsado => { AjustesEstado.ms-quitar(); } }
+                }
+            }
+            Tarjeta {
+                titulo: "Audiveris (opcional, para el Lector)";
+                Etiqueta { text: AjustesEstado.texto-audiveris; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Boton { texto: AjustesEstado.av-bajar; activo: AjustesEstado.av-bajar-activo; pulsado => { AjustesEstado.av-bajar-pulsado(); } }
+                    Boton { texto: "Quitar Audiveris"; clase: ClaseBoton.peligro; activo: AjustesEstado.av-quitar-activo; pulsado => { AjustesEstado.av-quitar(); } }
+                }
+            }
+            Tarjeta {
+                titulo: "Diagnóstico";
+                Etiqueta { text: "Comprueba el sistema, los micrófonos, los modelos, el espacio libre y que se puede escribir en las carpetas del programa. El informe se guarda en logs/ y no contiene grabaciones ni datos personales."; clase: ClaseEtiqueta.tenue; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Boton { texto: "Ejecutar diagnóstico"; clase: ClaseBoton.primario; activo: AjustesEstado.diag-activo; pulsado => { AjustesEstado.diagnosticar(); } }
+                    Boton { texto: "Abrir carpeta de registros"; pulsado => { AjustesEstado.abrir-logs(); } }
+                }
+                AreaTexto { min-height: 230px; max-height: 230px; texto: AjustesEstado.diag-texto; vacio: "Pulsa «Ejecutar diagnóstico»."; }
+            }
+            Tarjeta {
+                titulo: "Carpeta portable, limpieza y desinstalación";
+                Etiqueta { text: "Todo lo que el programa instala o descarga está en:\n" + AjustesEstado.raiz; clase: ClaseEtiqueta.tenue; }
+                Text { text: AjustesEstado.contenido; min-height: 15px; font-family: Tema.mono; font-size: 13px; color: Tema.texto; wrap: no-wrap; }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Boton { texto: "Calcular tamaños"; pulsado => { AjustesEstado.medir(); } }
+                    Boton { texto: "Vaciar temporales"; pulsado => { AjustesEstado.vaciar(); } }
+                    Boton { texto: "Abrir la carpeta"; pulsado => { AjustesEstado.abrir-raiz(); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Boton { texto: "Desinstalar: eliminar la carpeta completa…"; clase: ClaseBoton.peligro; pulsado => { AjustesEstado.desinstalar(); } }
+                }
+            }
+            Tarjeta {
+                titulo: "Acerca de · Partitura Libre " + AjustesEstado.version;
+                HorizontalLayout {
+                    alignment: start;
+                    Etiqueta { text: "Creado por "; ajustar: false; }
+                    Etiqueta { text: "aemon1977"; negrita: true; ajustar: false; }
+                    Etiqueta { text: " · "; ajustar: false; }
+                    Text {
+                        text: "github.com/aemon1977/PartituraLibre"; color: Tema.acento; font-size: 14px; vertical-alignment: center;
+                        TouchArea { mouse-cursor: pointer; clicked => { AjustesEstado.abrir-enlace("https://github.com/aemon1977/PartituraLibre"); } }
+                        Rectangle { y: parent.height - 2px; height: 1px; background: Tema.acento; }
+                    }
+                    Etiqueta { text: " · software libre, licencia MIT"; ajustar: false; }
+                }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Boton { texto: "Buscar actualizaciones"; activo: AjustesEstado.act-activo; pulsado => { AjustesEstado.buscar-actualizacion(); } }
+                    Casilla {
+                        texto: "Buscar actualizaciones al abrir el programa"; marcada <=> AjustesEstado.auto-actualizar;
+                        cambiada(si) => { AjustesEstado.auto-cambiado(si); }
+                    }
+                    Casilla {
+                        texto: "Descargarlas e instalarlas solo (sin preguntar)"; marcada <=> AjustesEstado.solo-actualizar;
+                        cambiada(si) => { AjustesEstado.solo-cambiado(si); }
+                    }
+                }
+                Etiqueta { text: AjustesEstado.texto-actualizacion; clase: ClaseEtiqueta.tenue; }
+                Etiqueta {
+                    text: "Gratuito, sin cuentas ni cuotas. Tus grabaciones no salen de este equipo: Internet solo se usa cuando pulsas un botón de descarga y, si lo dejas activado, para consultar si hay una versión nueva.";
+                    clase: ClaseEtiqueta.tenue;
+                }
+                Etiqueta { text: AjustesEstado.licencias; clase: ClaseEtiqueta.tenue; }
+            }
+        }
+    }
+}

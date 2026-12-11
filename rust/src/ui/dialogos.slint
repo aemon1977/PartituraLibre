@@ -1,0 +1,72 @@
+// Diálogos de la aplicación (tema.dialogo, pedir_texto y descarga_con_dialogo) como capa superpuesta en la ventana
+// principal: así sirven igual con winit y sin pantalla (la plataforma de pruebas solo tiene una ventana).
+import { Tema, Boton, ClaseBoton, Etiqueta, Campo, Barra } from "tema.slint";
+
+export struct BotonModal { texto: string, clase: ClaseBoton }
+
+export global ModalEstado {
+    in property <bool> visible;
+    in property <int> tipo;                // 0 info, 1 aviso, 2 error, 3 pregunta
+    in property <int> modo;                // 0 botones, 1 pedir texto, 2 progreso de descarga
+    in property <string> titulo;
+    in property <string> mensaje;
+    in property <[BotonModal]> botones;
+    in property <float> progreso;
+    in-out property <string> texto;
+    callback pulsado(int);
+}
+
+export component PanelModal inherits Rectangle {
+    background: Tema.fondo;
+    min-width: ModalEstado.modo == 2 ? 440px : 460px;
+    preferred-width: max(ModalEstado.modo == 2 ? 440px : 460px, fila.preferred-width + 44px);
+    property <string> simbolo: ModalEstado.tipo == 2 ? "✕" : ModalEstado.tipo == 1 ? "!" : ModalEstado.tipo == 3 ? "?" : "i";
+    property <color> color-simbolo: ModalEstado.tipo == 2 ? Tema.peligro : ModalEstado.tipo == 1 ? Tema.aviso : Tema.acento;
+    VerticalLayout {
+        padding-left: 22px; padding-right: 22px; padding-top: 20px; padding-bottom: 18px; spacing: ModalEstado.modo == 2 ? 12px : 14px;
+        if ModalEstado.modo != 2: HorizontalLayout {
+            spacing: 7px; alignment: start;
+            Text {
+                text: root.simbolo; color: root.color-simbolo; font-size: 20px; font-weight: 700; vertical-alignment: center;
+                font-family: ModalEstado.tipo == 2 ? Tema.simbolos : Tema.familia; horizontal-alignment: left;
+            }
+            Text { text: ModalEstado.titulo; font-size: 16px; font-weight: 700; color: Tema.texto; vertical-alignment: center; horizontal-alignment: left; }
+        }
+        if ModalEstado.modo == 2: Etiqueta { text: ModalEstado.titulo; negrita: true; }
+        Etiqueta { text: ModalEstado.mensaje; }
+        if ModalEstado.modo == 1: Campo { texto <=> ModalEstado.texto; aceptado => { ModalEstado.pulsado(ModalEstado.botones.length - 1); } }
+        if ModalEstado.modo == 2: Barra { valor: ModalEstado.progreso; }
+        fila := Rectangle {
+            HorizontalLayout {
+                alignment: end; spacing: 8px;
+                for b[i] in ModalEstado.botones: Boton { texto: b.texto; clase: b.clase; pulsado => { ModalEstado.pulsado(i); } }
+            }
+        }
+    }
+}
+
+// Capa con velo que centra el panel; la pone `Aplicacion` encima de todo.
+export component CapaModal inherits Rectangle {
+    background: #000000a8;
+    TouchArea { }
+    HorizontalLayout {
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                background: Tema.fondo; border-radius: 10px; border-width: 1px; border-color: Tema.borde; clip: true;
+                PanelModal { }
+            }
+        }
+    }
+}
+
+// Solo para las pruebas: el diálogo a su tamaño natural, para compararlo con las capturas de referencia.
+export component VentanaModal inherits Window {
+    background: Tema.fondo;
+    default-font-family: Tema.familia;
+    default-font-size: 14px;
+    out property <length> ancho-natural: pm.preferred-width;
+    out property <length> alto-natural: pm.preferred-height;
+    pm := PanelModal { x: 0; y: 0; width: parent.width; height: parent.height; }
+}

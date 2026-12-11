@@ -1,0 +1,557 @@
+// Página Partituras (partituras.py + captura.py). Fina: el estado y la lógica están en
+// src/ui/ctrl/partituras.rs y captura.rs; aquí solo hay propiedades de entrada y callbacks.
+import { Tema, Boton, ClaseBoton, Etiqueta, ClaseEtiqueta, Tarjeta, Columna, Tabla, Casilla, Campo, Barra, ClaseBarra, Desplegable, Icono } from "tema.slint";
+
+export global PartiturasEstado {
+    // barra de archivo
+    in property <bool> nueva-activo: true;
+    in property <bool> abrir-activo: true;
+    in property <string> guardar-texto: "Guardar";
+    in property <bool> guardar-activo;
+    in property <bool> deshacer-activo;
+    in property <bool> rehacer-activo;
+    in property <string> reproducir-texto: "▶";
+    in property <bool> reproducir-activo;
+    in property <bool> mover-activo;
+    in property <string> tiempo: "0:00 / 0:00";
+    in property <float> posicion;
+    in property <[string]> oir: ["Partitura"];
+    in property <int> oir-actual;
+    in property <bool> reconocer-activo;
+    in property <bool> escribir-activo;
+    in property <bool> pdf-activo;
+    in property <bool> midi-activo;
+    in property <bool> xml-activo;
+    in property <bool> musescore-visible;
+    in property <bool> musescore-activo;
+    in property <bool> carpeta-activo;
+    in-out property <bool> panel-izq: true;
+    in-out property <bool> panel-der;
+    in-out property <int> menu: 0;   // 0 ninguno, 1 Letra, 2 Exportar
+    // barra de notas
+    in property <bool> insertar;
+    in property <bool> insertar-activo;
+    in property <[bool]> figuras: [false, false, true, false, false];
+    in property <bool> figuras-activo;
+    in property <bool> puntillo;
+    in property <bool> puntillo-activo;
+    in property <bool> elegida;
+    in property <bool> anadir-activo;
+    in-out property <string> letra-nota;
+    in-out property <bool> nombres: true;
+    // columna izquierda
+    in-out property <string> nombre;
+    in property <string> destino;
+    in-out property <bool> en-vivo: true;
+    in property <bool> en-vivo-activo: true;
+    in property <bool> importar-activo: true;
+    in property <string> toma-negrita;
+    in property <string> toma;
+    in property <int> tempo;
+    in property <bool> tempo-activo: true;
+    in property <string> pulso-texto: "Marcar pulso";
+    in property <bool> oir-audio-activo;
+    in-out property <bool> con-letra: true;
+    in property <bool> con-letra-activo;
+    in property <[string]> modelos;
+    in property <int> modelo-actual;
+    in property <bool> modelo-activo: true;
+    in property <string> modelo-info;
+    in property <string> canto-texto;
+    in property <bool> canto-boton-visible;
+    in property <string> canto-boton;
+    in property <bool> canto-activo: true;
+    in-out property <bool> instrumental: true;
+    in property <bool> transcribir-activo;
+    in property <bool> cancelar-activo;
+    in property <float> barra;
+    in property <string> estado;
+    in property <int> clase-estado;
+    in property <string> ias;
+    // captura
+    in property <[string]> micros;
+    in property <int> micro;
+    in property <bool> micro-activo;
+    in property <bool> actualizar-activo: true;
+    in property <string> probar-texto: "Probar nivel";
+    in property <bool> probar-activo;
+    in property <bool> sistema-visible;
+    in property <bool> sistema-activo;
+    in property <float> nivel;
+    in property <int> nivel-clase;
+    in property <string> reloj: "00:00:00";
+    in property <string> captura-texto;
+    in property <int> captura-clase;
+    in property <bool> grabar-activo;
+    in property <string> pausa-texto: "Pausar";
+    in property <bool> pausa-activo;
+    in property <bool> detener-activo;
+    in property <bool> descartar-activo;
+    // lista de notas
+    in property <[[string]]> filas;
+    in property <int> seleccion: -1;
+    // pie
+    in property <[string]> claves;
+    in property <int> clave-actual;
+    in property <[string]> tonalidades;
+    in property <int> tonalidad-actual;
+    in property <bool> tempo-boton-activo;
+    in property <bool> compases-activo;
+    in property <bool> instrumentos-activo;
+    in-out property <bool> plegar: true;
+    in property <string> zoom: "100 % · 1 hoja";
+    // hoja
+    in property <image> hoja;
+    in property <length> alto-documento;
+    in property <length> desplazamiento;
+    callback zona(length, length);
+
+    callback nueva();
+    callback abrir();
+    callback guardar();
+    callback deshacer();
+    callback rehacer();
+    callback reproducir();
+    callback detener();
+    callback atras();
+    callback adelante();
+    callback saltar(float);
+    callback fuente-elegida(int);
+    callback reconocer-letra();
+    callback escribir-letra();
+    callback exportar-pdf();
+    callback exportar-midi();
+    callback exportar-xml();
+    callback abrir-musescore();
+    callback ver-carpeta();
+    callback panel-izq-cambiado(bool);
+    callback panel-der-cambiado(bool);
+    callback modo-insertar();
+    callback figura(int);
+    callback alternar-puntillo();
+    callback mover(int);
+    callback desplazar-nota(int);
+    callback anadir();
+    callback borrar();
+    callback letra-editada(string);
+    callback letra-siguiente(string, bool) -> string;
+    callback nombres-cambiado(bool);
+    callback nombre-cambiado(string);
+    callback elegir-destino();
+    callback en-vivo-cambiado(bool);
+    callback importar();
+    callback tempo-cambiado(int);
+    callback marcar-pulso();
+    callback escuchar-audio();
+    callback con-letra-cambiado(bool);
+    callback modelo-elegido(int);
+    callback canto-bajar();
+    callback instrumental-cambiado(bool);
+    callback transcribir();
+    callback cancelar();
+    callback micro-elegido(int);
+    callback micros-actualizar();
+    callback probar();
+    callback sistema();
+    callback grabar();
+    callback pausar();
+    callback detener-grabacion();
+    callback descartar();
+    callback fila-elegida(int);
+    callback atajos();
+    callback clave-elegida(int);
+    callback tonalidad-elegida(int);
+    callback editar-tempo();
+    callback ajustar-compases();
+    callback anadir-instrumentos();
+    callback plegar-cambiado(bool);
+    callback zoom-paso(int);
+    callback hoja-pulsar(length, length);
+    callback hoja-mover(length);
+    callback hoja-soltar();
+    callback hoja-desplazar(length);
+    callback hoja-desplazar-a(length);
+    callback tecla(string, bool, bool) -> bool;
+}
+
+// Centra verticalmente a su hijo en la franja de la barra (Qt centra los botones de la barra de herramientas).
+component Centro inherits Rectangle {
+    VerticalLayout { alignment: center; @children }
+}
+
+// QFrame vertical de 1x24 con 4 px a cada lado.
+component Sep inherits Rectangle {
+    width: 9px;
+    Rectangle { x: 4px; y: (parent.height - 24px) / 2; width: 1px; height: 24px; background: Tema.borde; }
+}
+
+// Botón de la barra de herramientas (relleno 6/11) con icono opcional dibujado.
+component BotonH inherits Rectangle {
+    in property <string> texto;
+    in property <string> icono;
+    in property <color> tinta: Tema.texto;
+    in property <ClaseBoton> clase: ClaseBoton.normal;
+    in property <bool> activo: true;
+    in property <bool> marcado;
+    in property <bool> menu;
+    in property <length> ancho-extra: 0px;
+    callback pulsado();
+    HorizontalLayout {
+        Boton {
+            relleno-h: 11px; relleno-v: 6px;
+            texto: root.icono == "" ? root.texto : "";
+            clase: root.clase; activo: root.activo; marcado: root.marcado;
+            pulsado => { root.pulsado(); }
+        }
+    }
+    if root.icono != "": Rectangle {
+        Icono {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            glifo: root.icono; tamano: 13px; tinta: root.activo ? root.tinta : #55677c;
+        }
+    }
+    if root.menu: Text {
+        x: parent.width - 17px; y: (parent.height - self.height) / 2; text: "⌄"; font-family: Tema.simbolos; font-size: 11px; color: root.activo ? Tema.tenue : #55677c;
+    }
+}
+
+// QPushButton[clase="figura"]: 42x42, glifo de Bravura, marcado en turquesa.
+component BotonFigura inherits Rectangle {
+    in property <string> glifo;
+    in property <bool> activo: true;
+    in property <bool> marcado;
+    in property <length> tamano: 22px;
+    callback pulsado();
+    property <bool> encima: ta.has-hover && root.activo;
+    // `y` de la caja de texto para que la línea base de Bravura (donde se apoya la cabeza de la nota) caiga en el centro del botón
+    property <length> base-bravura: root.height / 2 - 2.03 * root.tamano;
+    height: 42px;
+    background: !root.activo ? #101d30 : ta.pressed ? #16283f : root.marcado ? #17413f : root.encima ? #24426a : #1b3250;
+    border-radius: 7px; border-width: 1px;
+    border-color: !root.activo ? #1a2b43 : (root.encima || root.marcado) ? Tema.acento : Tema.borde;
+    // Bravura mide la línea con un ascendente enorme y la cabeza de la nota cae sobre la línea base: se coloca esa línea base
+    // en el centro del botón (con `vertical-alignment` centraba la caja de la línea y el glifo salía abajo y recortado).
+    Text {
+        text: root.glifo; font-family: root.glifo == "·" ? Tema.familia : "Bravura"; font-size: root.tamano;
+        x: 0px; width: parent.width; horizontal-alignment: center;
+        y: root.glifo == "·" ? (parent.height - self.height) / 2 : root.base-bravura;
+        color: !root.activo ? #55677c : root.marcado ? Tema.acento : Tema.texto;
+    }
+    ta := TouchArea { enabled: root.activo; mouse-cursor: pointer; clicked => { root.pulsado(); } }
+}
+
+// QSlider (Fusion): ranura de 3 px y asa de 12x15; un clic lleva justo a ese punto.
+component Deslizador inherits Rectangle {
+    in property <float> valor;
+    in property <bool> activo: true;
+    callback soltado(float);
+    property <float> arrastre: -1;
+    property <float> mostrado: root.arrastre >= 0 ? root.arrastre : root.valor;
+    min-width: 80px; height: 15px;
+    Rectangle { x: 6px; y: (parent.height - 3px) / 2; width: parent.width - 12px; height: 3px; border-radius: 1px; background: root.activo ? #e0e0e0 : #4a5766; }
+    Rectangle {
+        x: root.mostrado * (parent.width - 12px); width: 12px; height: parent.height; border-radius: 3px;
+        background: root.activo ? #fafafa : #6c7886; border-width: 1px; border-color: #b0b0b0;
+    }
+    TouchArea {
+        enabled: root.activo;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { root.arrastre = max(0.0, min(1.0, (self.mouse-x - 6px) / (root.width - 12px))); }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { root.soltado(root.arrastre); root.arrastre = -1; }
+        }
+        moved => { if self.pressed { root.arrastre = max(0.0, min(1.0, (self.mouse-x - 6px) / (root.width - 12px))); } }
+    }
+}
+
+// QSpinBox con «Automático» en el 0.
+component Giro inherits Rectangle {
+    in property <int> valor;
+    in property <bool> activo: true;
+    callback cambiado(int);
+    background: Tema.campo; border-radius: 7px; border-width: 1px; border-color: Tema.borde;
+    min-height: 38px; min-width: 130px;
+    Text { x: 9px; y: (parent.height - self.height) / 2; text: root.valor == 0 ? "Automático" : root.valor + " pulsos/min"; font-size: 14px; color: root.activo ? Tema.texto : #55677c; }
+    Rectangle {
+        x: parent.width - 20px; y: 2px; width: 18px; height: parent.height / 2 - 2px;
+        Text { text: "▴"; font-family: Tema.simbolos; font-size: 9px; color: Tema.tenue; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { enabled: root.activo; clicked => { root.cambiado(min(240, root.valor + 1)); } }
+    }
+    Rectangle {
+        x: parent.width - 20px; y: parent.height / 2; width: 18px; height: parent.height / 2 - 2px;
+        Text { text: "▾"; font-family: Tema.simbolos; font-size: 9px; color: Tema.tenue; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { enabled: root.activo; clicked => { root.cambiado(max(0, root.valor - 1)); } }
+    }
+}
+
+// QMenu: elementos con relleno 7/26/7/14 sobre fondo TARJETA, borde y radio 7, relleno 5.
+component Menu inherits Rectangle {
+    in property <[string]> elementos;
+    in property <[bool]> activos;
+    callback elegido(int);
+    background: Tema.tarjeta; border-radius: 7px; border-width: 1px; border-color: Tema.borde;
+    VerticalLayout {
+        padding: 6px;
+        for t[i] in root.elementos: Rectangle {
+            height: 33px; border-radius: 5px;
+            background: ta.has-hover && root.activos[i] ? Tema.seleccion : transparent;
+            Text { x: 14px; text: t; font-size: 14px; color: !root.activos[i] ? #7d8fa3 : ta.has-hover ? white : Tema.texto; vertical-alignment: center; }
+            ta := TouchArea { enabled: root.activos[i]; clicked => { root.elegido(i); } }
+        }
+    }
+}
+
+
+export component PaginaPartituras inherits Rectangle {
+    background: Tema.fondo;
+    VerticalLayout {
+        spacing: 0px;
+        // ---- barra de archivo ---------------------------------------------------------------------------------
+        Rectangle {
+            height: 48px; background: Tema.panel;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde; }
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 7px; spacing: 6px;
+                Centro { BotonH { texto: "Nueva"; activo: PartiturasEstado.nueva-activo; pulsado => { PartiturasEstado.nueva(); } } }
+                Centro { BotonH { texto: "Abrir…"; activo: PartiturasEstado.abrir-activo; pulsado => { PartiturasEstado.abrir(); } } }
+                Centro { BotonH { texto: PartiturasEstado.guardar-texto; clase: ClaseBoton.primario; activo: PartiturasEstado.guardar-activo; pulsado => { PartiturasEstado.guardar(); } } }
+                Sep { }
+                Centro { BotonH { texto: "↶"; activo: PartiturasEstado.deshacer-activo; pulsado => { PartiturasEstado.deshacer(); } } }
+                Centro { BotonH { texto: "↷"; activo: PartiturasEstado.rehacer-activo; pulsado => { PartiturasEstado.rehacer(); } } }
+                Sep { }
+                Centro { BotonH { width: 34px; height: 28px; icono: "rebobinar"; tinta: #f59e0b; activo: PartiturasEstado.mover-activo; pulsado => { PartiturasEstado.atras(); } } }
+                Centro { BotonH { width: 46px; texto: PartiturasEstado.reproducir-texto; clase: ClaseBoton.primario; activo: PartiturasEstado.reproducir-activo; pulsado => { PartiturasEstado.reproducir(); } } }
+                Centro { BotonH { width: 34px; height: 28px; icono: "avanzar"; tinta: #f59e0b; activo: PartiturasEstado.mover-activo; pulsado => { PartiturasEstado.adelante(); } } }
+                Centro { BotonH { width: 31px; icono: "■"; activo: PartiturasEstado.mover-activo; pulsado => { PartiturasEstado.detener(); } } }
+                Centro { Deslizador { width: 84px; valor: PartiturasEstado.posicion; activo: PartiturasEstado.mover-activo; soltado(v) => { PartiturasEstado.saltar(v); } } }
+                Centro { Text { text: PartiturasEstado.tiempo; font-size: 13px; color: Tema.tenue; vertical-alignment: center; min-width: 64px; } }
+                Centro { Desplegable { width: 134px; opciones: PartiturasEstado.oir; actual: PartiturasEstado.oir-actual; elegida(i) => { PartiturasEstado.fuente-elegida(i); } } }
+                Sep { }
+                Centro { BotonH { texto: "Letra ▾"; menu: true; min-width: 81px; pulsado => { PartiturasEstado.menu = 1; } } }
+                exportar := Centro { BotonH { texto: "Exportar ▾"; menu: true; min-width: 104px; pulsado => { PartiturasEstado.menu = 2; } } }
+                Rectangle { horizontal-stretch: 1; }
+                Centro { BotonH { texto: "Grabación"; marcado: PartiturasEstado.panel-izq; pulsado => { PartiturasEstado.panel-izq = !PartiturasEstado.panel-izq; PartiturasEstado.panel-izq-cambiado(PartiturasEstado.panel-izq); } } }
+                Centro { BotonH { texto: "Lista de notas"; marcado: PartiturasEstado.panel-der; pulsado => { PartiturasEstado.panel-der = !PartiturasEstado.panel-der; PartiturasEstado.panel-der-cambiado(PartiturasEstado.panel-der); } } }
+            }
+        }
+        // ---- barra de introducción de notas -----------------------------------------------------------------------
+        Rectangle {
+            height: 54px; background: Tema.panel;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde; }
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 7px; spacing: 6px;
+                Centro { BotonH { texto: "✎ Introducir"; marcado: PartiturasEstado.insertar; activo: PartiturasEstado.insertar-activo; pulsado => { PartiturasEstado.modo-insertar(); } } }
+                for g[i] in ["\u{e1d2}", "\u{e1d3}", "\u{e1d5}", "\u{e1d7}", "\u{e1d9}"]: Centro {
+                    BotonFigura { width: 42px; glifo: g; marcado: PartiturasEstado.figuras[i]; activo: PartiturasEstado.figuras-activo; pulsado => { PartiturasEstado.figura(i); } }
+                }
+                Centro { BotonFigura { width: 30px; glifo: "·"; tamano: 14px; marcado: PartiturasEstado.puntillo; activo: PartiturasEstado.puntillo-activo; pulsado => { PartiturasEstado.alternar-puntillo(); } } }
+                Sep { }
+                Centro { BotonH { texto: "♯ ↑"; activo: PartiturasEstado.elegida; pulsado => { PartiturasEstado.mover(1); } } }
+                Centro { BotonH { texto: "♭ ↓"; activo: PartiturasEstado.elegida; pulsado => { PartiturasEstado.mover(-1); } } }
+                Centro { BotonH { texto: "8ª ↑"; activo: PartiturasEstado.elegida; pulsado => { PartiturasEstado.mover(12); } } }
+                Centro { BotonH { texto: "8ª ↓"; activo: PartiturasEstado.elegida; pulsado => { PartiturasEstado.mover(-12); } } }
+                Centro { BotonH { texto: "◀"; activo: PartiturasEstado.elegida; pulsado => { PartiturasEstado.desplazar-nota(-1); } } }
+                Centro { BotonH { texto: "▶"; activo: PartiturasEstado.elegida; pulsado => { PartiturasEstado.desplazar-nota(1); } } }
+                Sep { }
+                Centro { BotonH { texto: "+ Nota"; activo: PartiturasEstado.anadir-activo; pulsado => { PartiturasEstado.anadir(); } } }
+                Centro { BotonH { texto: "Borrar"; clase: ClaseBoton.peligro; activo: PartiturasEstado.elegida; pulsado => { PartiturasEstado.borrar(); } } }
+                Sep { }
+                Centro {
+                    Campo {
+                        width: 150px; ayuda: "Letra de la nota"; activo: PartiturasEstado.elegida;
+                        texto <=> PartiturasEstado.letra-nota;
+                        aceptado => { PartiturasEstado.letra-editada(self.texto); }
+                    }
+                }
+                Sep { }
+                Centro { Casilla { texto: "Nombre de cada nota"; marcada <=> PartiturasEstado.nombres; cambiada(si) => { PartiturasEstado.nombres-cambiado(si); } } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
+        // ---- cuerpo ----------------------------------------------------------------------------------------------------
+        HorizontalLayout {
+            vertical-stretch: 1;
+            padding-left: 12px; padding-right: 12px; padding-top: 12px; padding-bottom: 8px; spacing: 12px;
+            if PartiturasEstado.panel-izq: Columna {
+                width: 530px; espaciado: 14px;
+                Tarjeta {
+                    titulo: "1 · Grabar o importar";
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Campo { horizontal-stretch: 1; texto <=> PartiturasEstado.nombre; ayuda: "Nombre de la toma (opcional)"; editado(t) => { PartiturasEstado.nombre-cambiado(t); } }
+                        Boton { texto: "Carpeta…"; pulsado => { PartiturasEstado.elegir-destino(); } }
+                    }
+                    Etiqueta { text: PartiturasEstado.destino; clase: ClaseEtiqueta.tenue; }
+                    Etiqueta { text: "Entrada de audio"; clase: ClaseEtiqueta.tenue; }
+                    Desplegable { opciones: PartiturasEstado.micros; actual: PartiturasEstado.micro; activo: PartiturasEstado.micro-activo; elegida(i) => { PartiturasEstado.micro-elegido(i); } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Boton { texto: "Actualizar"; activo: PartiturasEstado.actualizar-activo; pulsado => { PartiturasEstado.micros-actualizar(); } }
+                        Boton { texto: PartiturasEstado.probar-texto; activo: PartiturasEstado.probar-activo; pulsado => { PartiturasEstado.probar(); } }
+                        if PartiturasEstado.sistema-visible: Boton { texto: "Sonido del equipo"; activo: PartiturasEstado.sistema-activo; pulsado => { PartiturasEstado.sistema(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "Nivel"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Barra { valor: PartiturasEstado.nivel; height: 17px; clase: PartiturasEstado.nivel-clase == 1 ? ClaseBarra.alto : PartiturasEstado.nivel-clase == 2 ? ClaseBarra.bajo : ClaseBarra.normal; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: PartiturasEstado.reloj; font-family: Tema.mono; font-size: 26px; font-weight: 600; color: Tema.texto; vertical-alignment: center; min-width: 126px; }
+                        Etiqueta {
+                            horizontal-stretch: 1; text: PartiturasEstado.captura-texto; vertical-alignment: center;
+                            clase: PartiturasEstado.captura-clase == 1 ? ClaseEtiqueta.aviso : PartiturasEstado.captura-clase == 2 ? ClaseEtiqueta.error : ClaseEtiqueta.tenue;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Boton { horizontal-stretch: 1; texto: "●  Grabar"; clase: ClaseBoton.primario; activo: PartiturasEstado.grabar-activo; pulsado => { PartiturasEstado.grabar(); } }
+                        Boton { texto: PartiturasEstado.pausa-texto; activo: PartiturasEstado.pausa-activo; pulsado => { PartiturasEstado.pausar(); } }
+                        Boton { texto: "■  Detener"; activo: PartiturasEstado.detener-activo; pulsado => { PartiturasEstado.detener-grabacion(); } }
+                        Boton { texto: "Descartar"; clase: ClaseBoton.peligro; activo: PartiturasEstado.descartar-activo; pulsado => { PartiturasEstado.descartar(); } }
+                    }
+                    Casilla { texto: "Ver las notas mientras grabo (borrador)"; marcada <=> PartiturasEstado.en-vivo; cambiada(si) => { PartiturasEstado.en-vivo-cambiado(si); } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "¿Ya tienes el audio en un archivo?"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Boton { texto: "Importar audio…"; activo: PartiturasEstado.importar-activo; pulsado => { PartiturasEstado.importar(); } }
+                    }
+                }
+                Tarjeta {
+                    titulo: "2 · Convertir en partitura";
+                    if PartiturasEstado.toma-negrita != "": HorizontalLayout {
+                        spacing: 0px;
+                        Etiqueta { text: PartiturasEstado.toma-negrita; clase: ClaseEtiqueta.tenue; negrita: true; ajustar: false; color: Tema.tenue; }
+                        Etiqueta { text: PartiturasEstado.toma; clase: ClaseEtiqueta.tenue; ajustar: false; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if PartiturasEstado.toma-negrita == "": Etiqueta { text: PartiturasEstado.toma; clase: ClaseEtiqueta.tenue; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "Tempo"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Giro { width: 163px; valor: PartiturasEstado.tempo; activo: PartiturasEstado.tempo-activo; cambiado(v) => { PartiturasEstado.tempo-cambiado(v); } }
+                        Boton { texto: PartiturasEstado.pulso-texto; pulsado => { PartiturasEstado.marcar-pulso(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        Boton { texto: "Escuchar audio"; activo: PartiturasEstado.oir-audio-activo; pulsado => { PartiturasEstado.escuchar-audio(); } }
+                    }
+                    Casilla { texto: "Canción: melodía de la voz cantada con su letra"; marcada <=> PartiturasEstado.con-letra; cambiada(si) => { PartiturasEstado.con-letra-cambiado(si); } }
+                    if PartiturasEstado.con-letra: HorizontalLayout {
+                        spacing: 8px;
+                        Etiqueta { text: "Letra con"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }
+                        Desplegable { horizontal-stretch: 1; opciones: PartiturasEstado.modelos; actual: PartiturasEstado.modelo-actual; activo: PartiturasEstado.modelo-activo; elegida(i) => { PartiturasEstado.modelo-elegido(i); } }
+                    }
+                    if PartiturasEstado.con-letra: Etiqueta { text: PartiturasEstado.modelo-info; clase: ClaseEtiqueta.tenue; }
+                    if PartiturasEstado.con-letra: Casilla { texto: "Escribir también los instrumentos donde nadie canta"; marcada <=> PartiturasEstado.instrumental; cambiada(si) => { PartiturasEstado.instrumental-cambiado(si); } }
+                    if PartiturasEstado.con-letra: Etiqueta { text: PartiturasEstado.canto-texto; clase: ClaseEtiqueta.tenue; }
+                    if PartiturasEstado.canto-boton-visible: Boton { texto: PartiturasEstado.canto-boton; activo: PartiturasEstado.canto-activo; pulsado => { PartiturasEstado.canto-bajar(); } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Boton { horizontal-stretch: 1; texto: "Detectar notas y crear partitura"; clase: ClaseBoton.primario; activo: PartiturasEstado.transcribir-activo; pulsado => { PartiturasEstado.transcribir(); } }
+                        Boton { texto: "Parar (conserva lo hecho)"; activo: PartiturasEstado.cancelar-activo; pulsado => { PartiturasEstado.cancelar(); } }
+                    }
+                    Barra { valor: PartiturasEstado.barra; height: 17px; }
+                    Etiqueta {
+                        text: PartiturasEstado.estado; min-height: 18px;
+                        clase: PartiturasEstado.clase-estado == 2 ? ClaseEtiqueta.error : ClaseEtiqueta.tenue;
+                    }
+                    Etiqueta { text: PartiturasEstado.ias; clase: ClaseEtiqueta.tenue; min-height: 18px; }
+                }
+            }
+            // la hoja: un Image de la zona (la pinta Rust) con la rueda y el ratón
+            zona-hoja := Rectangle {
+                horizontal-stretch: 1;
+                background: Tema.fondo;
+                clip: true;
+                // `init` corre antes de conectar Rust y `changed` no avisa del valor inicial: un aviso único tras conectar
+                property <bool> avisada;
+                Timer { running: !parent.avisada; interval: 10ms; triggered => { parent.avisada = true; PartiturasEstado.zona(parent.width, parent.height); } }
+                changed width => { PartiturasEstado.zona(self.width, self.height); }
+                changed height => { PartiturasEstado.zona(self.width, self.height); }
+                property <bool> con-barra: PartiturasEstado.alto-documento > self.height;
+                fs := FocusScope {
+                    key-pressed(e) => {
+                        if PartiturasEstado.tecla(e.text, e.modifiers.control, e.modifiers.shift) { accept } else { reject }
+                    }
+                    Image { x: 0px; y: 0px; width: parent.width - (zona-hoja.con-barra ? 11px : 0px); height: parent.height; source: PartiturasEstado.hoja; image-fit: fill; }
+                    TouchArea {
+                        width: parent.width - (zona-hoja.con-barra ? 11px : 0px);
+                        mouse-cursor: PartiturasEstado.insertar ? MouseCursor.crosshair : MouseCursor.default;
+                        pointer-event(e) => {
+                            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { fs.focus(); PartiturasEstado.hoja-pulsar(self.mouse-x, self.mouse-y); }
+                            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { PartiturasEstado.hoja-soltar(); }
+                        }
+                        moved => { if self.pressed { PartiturasEstado.hoja-mover(self.mouse-y); } }
+                        scroll-event(e) => { PartiturasEstado.hoja-desplazar(-e.delta-y); accept }
+                    }
+                }
+                if zona-hoja.con-barra: Rectangle {
+                    x: parent.width - 11px; width: 11px; height: parent.height;
+                    property <length> asa-h: max(30px, self.height * (self.height / PartiturasEstado.alto-documento));
+                    property <length> recorrido: max(1px, self.height - self.asa-h);
+                    property <length> margen: max(1px, PartiturasEstado.alto-documento - self.height);
+                    Rectangle { y: parent.recorrido * (PartiturasEstado.desplazamiento / parent.margen); width: parent.width; height: parent.asa-h; background: #2a476c; border-radius: 5px; }
+                    TouchArea {
+                        moved => { if self.pressed { PartiturasEstado.hoja-desplazar-a(max(0px, min(parent.margen, (self.mouse-y - parent.asa-h / 2) * parent.margen / parent.recorrido))); } }
+                    }
+                }
+            }
+            if PartiturasEstado.panel-der: Tarjeta {
+                width: 350px;
+                titulo: "Lista de notas";
+                Etiqueta { text: "Inicio y duración en segundos. Doble clic en una celda para cambiarla."; clase: ClaseEtiqueta.tenue; }
+                Tabla {
+                    vertical-stretch: 1;
+                    columnas: ["Inicio", "Dur.", "MIDI", "Nota", "Letra"];
+                    anchos: [(self.width - 2px) / 5, (self.width - 2px) / 5, (self.width - 2px) / 5, (self.width - 2px) / 5];
+                    filas: PartiturasEstado.filas; seleccion: PartiturasEstado.seleccion;
+                    elegida(i) => { PartiturasEstado.fila-elegida(i); }
+                }
+            }
+        }
+        // ---- pie -------------------------------------------------------------------------------------------------------
+        Rectangle {
+            height: 48px; background: Tema.panel;
+            Rectangle { y: 0px; height: 1px; background: Tema.borde; }
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 6px; spacing: 6px;
+                Rectangle {
+                    min-width: 120px; horizontal-stretch: 0;
+                    Text { x: 0px; width: parent.width; text: "Detección automática y aproximada: va mejor con una melodía o un instrumento solo. Revisa siempre el resultado."; font-size: 13px; color: Tema.aviso; vertical-alignment: center; overflow: clip; wrap: no-wrap; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Centro { BotonH { texto: "Atajos de teclado"; pulsado => { PartiturasEstado.atajos(); } } }
+                Sep { }
+                Centro { Desplegable { width: 203px; opciones: PartiturasEstado.claves; actual: PartiturasEstado.clave-actual; elegida(i) => { PartiturasEstado.clave-elegida(i); } } }
+                Centro { Desplegable { width: 299px; opciones: PartiturasEstado.tonalidades; actual: PartiturasEstado.tonalidad-actual; elegida(i) => { PartiturasEstado.tonalidad-elegida(i); } } }
+                Centro { BotonH { texto: "Tempo…"; activo: PartiturasEstado.tempo-boton-activo; pulsado => { PartiturasEstado.editar-tempo(); } } }
+                Centro { BotonH { texto: "Ajustar compases"; activo: PartiturasEstado.compases-activo; pulsado => { PartiturasEstado.ajustar-compases(); } } }
+                Centro { BotonH { texto: "Añadir instrumentos"; activo: PartiturasEstado.instrumentos-activo; pulsado => { PartiturasEstado.anadir-instrumentos(); } } }
+                Sep { }
+                Centro { Casilla { texto: "Repeticiones"; marcada <=> PartiturasEstado.plegar; cambiada(si) => { PartiturasEstado.plegar-cambiado(si); } } }
+                Sep { }
+                Centro { BotonH { texto: "−"; pulsado => { PartiturasEstado.zoom-paso(-10); } } }
+                Centro { Text { text: PartiturasEstado.zoom; font-size: 13px; color: Tema.tenue; vertical-alignment: center; } }
+                Centro { BotonH { texto: "+"; pulsado => { PartiturasEstado.zoom-paso(10); } } }
+            }
+        }
+    }
+    // menús desplegables (Letra ▾ y Exportar ▾): capa que cierra al pulsar fuera
+    if PartiturasEstado.menu != 0: TouchArea { clicked => { PartiturasEstado.menu = 0; } }
+    if PartiturasEstado.menu == 1: Menu {
+        x: 841px; y: 42px; width: 235px; height: 78px;
+        elementos: ["Reconocer la letra del audio", "Escribir la letra a mano…"];
+        activos: [PartiturasEstado.reconocer-activo, PartiturasEstado.escribir-activo];
+        elegido(i) => { PartiturasEstado.menu = 0; if i == 0 { PartiturasEstado.reconocer-letra(); } else { PartiturasEstado.escribir-letra(); } }
+    }
+    if PartiturasEstado.menu == 2: Menu {
+        x: 928px; y: 42px; width: 228px; height: 177px;
+        elementos: ["PDF…", "MIDI…", "MusicXML…", "Abrir en MuseScore", "Ver la carpeta del proyecto"];
+        activos: [PartiturasEstado.pdf-activo, PartiturasEstado.midi-activo, PartiturasEstado.xml-activo, PartiturasEstado.musescore-activo, PartiturasEstado.carpeta-activo];
+        elegido(i) => {
+            PartiturasEstado.menu = 0;
+            if i == 0 { PartiturasEstado.exportar-pdf(); } else if i == 1 { PartiturasEstado.exportar-midi(); }
+            else if i == 2 { PartiturasEstado.exportar-xml(); } else if i == 3 { PartiturasEstado.abrir-musescore(); } else { PartiturasEstado.ver-carpeta(); }
+        }
+    }
+}

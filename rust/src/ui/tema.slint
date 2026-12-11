@@ -1,0 +1,467 @@
+// Tema (QSS de tema.py → propiedades Slint) y componentes reutilizables. Medidas de referencia/ui/tema/ficha-tema.*.
+// Fuentes: solo las embebidas. Iconos: DejaVu Sans (glifos) y Path (⏪ ⏩, que ninguna fuente embebida trae); ver `Icono`.
+import "../../recursos/fuentes/NotoSans-Regular.ttf";
+import "../../recursos/fuentes/NotoSans-Bold.ttf";
+import "../../recursos/fuentes/NotoSans-Italic.ttf";
+import "../../recursos/fuentes/NotoSerif-Regular.ttf";
+import "../../recursos/fuentes/NotoSerif-Bold.ttf";
+import "../../recursos/fuentes/Bravura.otf";
+import "../../recursos/fuentes/DejaVuSans.ttf";
+import "../../recursos/fuentes/DejaVuSansMono.ttf";
+
+export global Tema {
+    out property <color> fondo: #0b1626;
+    out property <color> panel: #0e1b2e;
+    out property <color> tarjeta: #13233a;
+    out property <color> borde: #223b5c;
+    out property <color> texto: #e6edf5;
+    out property <color> tenue: #93a7bd;
+    out property <color> acento: #2dd4bf;
+    out property <color> peligro: #f87171;
+    out property <color> aviso: #fbbf24;
+    out property <color> mesa: #2f3948;
+    out property <color> campo: #0c1929;
+    out property <color> seleccion: #1f6f69;
+    out property <string> familia: "Noto Sans";
+    out property <string> simbolos: "DejaVu Sans";
+    out property <string> mono: "DejaVu Sans Mono";
+}
+
+export enum ClaseBoton { normal, primario, peligro }
+export enum ClaseEtiqueta { normal, titulo, seccion, tenue, aviso, error, marca }
+export enum ClaseBarra { normal, alto, bajo }
+
+// QPushButton: normal, primario, peligro y conmutador (`marcado`). El borde cuenta en el relleno, como en Qt
+// (36 de alto con borde, 34 el primario, que no lo lleva).
+export component Boton inherits Rectangle {
+    in property <string> texto;
+    in property <ClaseBoton> clase: ClaseBoton.normal;
+    in property <bool> activo: true;
+    in property <bool> marcado;
+    in property <length> relleno-h: 14px;
+    in property <length> relleno-v: 7px;
+    callback pulsado();
+    property <bool> primario: root.clase == ClaseBoton.primario;
+    property <bool> peligro: root.clase == ClaseBoton.peligro;
+    property <bool> encima: ta.has-hover && root.activo;
+    property <length> borde: root.primario ? 0px : 1px;
+    background: !root.activo ? (root.primario ? #17413f : root.peligro ? #1a1820 : #101d30)
+        : ta.pressed ? #16283f
+        : root.primario ? (root.encima ? #5eead4 : Tema.acento)
+        : root.peligro ? (root.encima ? #55232e : #3a1c24)
+        : root.marcado ? #17304b : root.encima ? #24426a : #1b3250;
+    border-radius: 7px;
+    border-width: root.borde;
+    border-color: !root.activo ? (root.peligro ? #2a2029 : #1a2b43)
+        : root.peligro ? (root.encima ? Tema.peligro : #7f2f3a)
+        : (root.encima || root.marcado) ? Tema.acento : Tema.borde;
+    HorizontalLayout {
+        padding-left: root.relleno-h + root.borde; padding-right: root.relleno-h + root.borde;
+        padding-top: root.relleno-v + root.borde; padding-bottom: root.relleno-v + root.borde;
+        Text {
+            text: root.texto;
+            min-height: 20px;
+            font-size: 14px;
+            font-weight: root.primario ? 600 : 400;
+            color: !root.activo ? (root.primario ? #5b8a85 : root.peligro ? #6b5560 : #55677c)
+                : root.primario ? #06231f : root.peligro ? #fecaca : root.marcado ? Tema.acento : Tema.texto;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
+    ta := TouchArea { enabled: root.activo; mouse-cursor: pointer; clicked => { root.pulsado(); } }
+}
+
+// QPushButton[clase="nav"]: la pestaña de la barra superior (mínimo = ancho en negrita + 16, como ventana.py).
+export component Pestana inherits Rectangle {
+    in property <string> texto;
+    in property <bool> marcada;
+    callback pulsada();
+    background: ta.has-hover && !root.marcada ? #152841 : transparent;
+    min-width: medida.preferred-width + 52px;
+    medida := Text { text: root.texto; font-size: 15px; visible: false; }
+    HorizontalLayout {
+        padding-left: 18px; padding-right: 18px; padding-top: 14px; padding-bottom: 11px;
+        Text {
+            horizontal-alignment: center;
+            text: root.texto;
+            font-size: 15px;
+            font-weight: root.marcada ? 600 : 400;
+            color: root.marcada ? Tema.acento : ta.has-hover ? Tema.texto : Tema.tenue;
+        }
+    }
+    Rectangle { y: parent.height - 3px; height: 3px; background: root.marcada ? Tema.acento : transparent; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.pulsada(); } }
+}
+
+// QLabel con clase (titulo, seccion, tenue, aviso, error, marca). `ajustar` = setWordWrap.
+export component Etiqueta inherits Text {
+    in property <ClaseEtiqueta> clase: ClaseEtiqueta.normal;
+    in property <bool> ajustar: true;
+    in property <bool> negrita;
+    wrap: root.ajustar ? TextWrap.word-wrap : TextWrap.no-wrap;
+    font-size: root.clase == ClaseEtiqueta.titulo ? 22px : root.clase == ClaseEtiqueta.seccion ? 15px
+        : root.clase == ClaseEtiqueta.marca ? 18px : (root.clase == ClaseEtiqueta.tenue || root.clase == ClaseEtiqueta.aviso) ? 13px : 14px;
+    font-weight: (root.negrita || root.clase == ClaseEtiqueta.titulo || root.clase == ClaseEtiqueta.marca) ? 700
+        : root.clase == ClaseEtiqueta.seccion ? 600 : 400;
+    color: root.clase == ClaseEtiqueta.seccion || root.clase == ClaseEtiqueta.marca ? Tema.acento
+        : root.clase == ClaseEtiqueta.tenue ? Tema.tenue : root.clase == ClaseEtiqueta.aviso ? Tema.aviso
+        : root.clase == ClaseEtiqueta.error ? Tema.peligro : Tema.texto;
+}
+
+// Iconos de las barras de herramientas: glifos de DejaVu Sans (▶ ■ ↑ ↓ ◀ ✎ ✕ ⚠…) y, para ⏪ ⏩, dos triángulos dibujados.
+export component Icono inherits Rectangle {
+    in property <string> glifo;        // «▶», «■»… o «rebobinar» / «avanzar»
+    in property <length> tamano: 14px;
+    in property <color> tinta: Tema.texto;
+    width: root.tamano * 1.2;
+    height: root.tamano * 1.2;
+    if root.glifo != "rebobinar" && root.glifo != "avanzar": Text {
+        text: root.glifo; font-family: Tema.simbolos; font-size: root.tamano; color: root.tinta;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    if root.glifo == "rebobinar": Path {
+        width: root.tamano; height: root.tamano * 0.7; fill: root.tinta;
+        viewbox-width: 20; viewbox-height: 10;
+        commands: "M 10 0 L 0 5 L 10 10 Z M 20 0 L 10 5 L 20 10 Z";
+    }
+    if root.glifo == "avanzar": Path {
+        width: root.tamano; height: root.tamano * 0.7; fill: root.tinta;
+        viewbox-width: 20; viewbox-height: 10;
+        commands: "M 0 0 L 10 5 L 0 10 Z M 10 0 L 20 5 L 10 10 Z";
+    }
+}
+
+// QFrame#tarjeta: borde 1 + márgenes 16/14/16/16, espaciado 10, título «seccion».
+export component Tarjeta inherits Rectangle {
+    in property <string> titulo;
+    background: Tema.tarjeta;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Tema.borde;
+    VerticalLayout {
+        padding-left: 17px; padding-right: 17px; padding-top: 15px; padding-bottom: 17px; spacing: 10px;
+        if root.titulo != "": Etiqueta { text: root.titulo; clase: ClaseEtiqueta.seccion; }
+        @children
+    }
+}
+
+// Asa de la barra de desplazamiento (QScrollBar): 11 px, asa #2a476c con radio 5 y mínimo de 30 px.
+component Asa inherits Rectangle {
+    in property <length> visible-h;
+    in property <length> total-h;
+    in-out property <length> pos;      // = content-y (negativo)
+    width: 11px;
+    property <length> asa-h: max(30px, root.height * root.visible-h / max(1px, root.total-h));
+    property <length> recorrido: max(1px, root.height - root.asa-h);
+    property <length> margen: max(1px, root.total-h - root.visible-h);
+    Rectangle {
+        y: root.recorrido * (-root.pos) / root.margen; width: parent.width; height: root.asa-h;
+        background: #2a476c; border-radius: 5px;
+    }
+    TouchArea {
+        moved => { root.pos = -min(root.margen, max(0px, (self.mouse-y - root.asa-h / 2) * root.margen / root.recorrido)); }
+    }
+}
+
+// Columna de tarjetas con desplazamiento SOLO vertical. A diferencia de tema.columna (Qt calculaba el ancho una vez y,
+// al ensancharse el contenido, la zona se desplazaba en horizontal y cortaba los textos), aquí el contenido toma siempre
+// el ancho de la zona (`content-width`): los textos se ajustan y nada se desplaza de lado.
+export component Columna inherits Rectangle {
+    in property <length> espaciado: 14px;
+    // Se actualiza al cambiar la altura del contenido (que depende del ancho por los textos ajustados); así no hay bucle
+    // de enlaces y, como al estrechar 11 px el contenido solo puede crecer, tampoco oscila.
+    out property <bool> desborda;
+    out property <length> desplazamiento-x: fl.content-x;
+    changed height => { root.desborda = fl.content-height > root.height; }
+    fl := Flickable {
+        x: 0; y: 0; height: parent.height;
+        width: parent.width - (root.desborda ? 11px : 0px);
+        content-width: self.width;
+        interactive: true;
+        changed content-height => { root.desborda = self.content-height > root.height; }
+        VerticalLayout {
+            padding-right: 6px; spacing: root.espaciado; alignment: start;
+            @children
+        }
+    }
+    if root.desborda: Asa {
+        x: parent.width - 11px; y: 0; height: parent.height;
+        visible-h: root.height; total-h: fl.content-height; pos <=> fl.content-y;
+    }
+}
+
+// QLineEdit
+export component Campo inherits Rectangle {
+    in-out property <string> texto <=> ti.text;
+    in property <string> ayuda;
+    in property <bool> activo: true;
+    callback aceptado();
+    callback editado(string);
+    background: Tema.campo;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: ti.has-focus ? Tema.acento : Tema.borde;
+    min-height: 35px;
+    HorizontalLayout {
+        padding-left: 9px; padding-right: 9px; padding-top: 7px; padding-bottom: 7px;
+        ti := TextInput {
+            enabled: root.activo;
+            font-size: 14px; color: root.activo ? Tema.texto : #55677c;
+            selection-background-color: Tema.seleccion; selection-foreground-color: white;
+            vertical-alignment: center;
+            accepted => { root.aceptado(); }
+            edited => { root.editado(self.text); }
+        }
+    }
+    if ti.text == "" && root.ayuda != "": Text {
+        x: 9px; y: (parent.height - self.height) / 2; width: parent.width - 18px; overflow: elide; text: root.ayuda; font-size: 14px; color: #667789;
+    }
+}
+
+// QCheckBox: indicador de 16 px (turquesa si está marcado, sin tilde, como el QSS), separación 8.
+export component Casilla inherits Rectangle {
+    in property <string> texto;
+    in-out property <bool> marcada;
+    callback cambiada(bool);
+    min-height: 20px;
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            width: 16px; height: 16px; y: (parent.height - 16px) / 2;
+            background: root.marcada ? Tema.acento : Tema.campo;
+            border-radius: 4px; border-width: 1px; border-color: root.marcada ? Tema.acento : Tema.tenue;
+        }
+        Text { text: root.texto; font-size: 14px; color: Tema.texto; vertical-alignment: center; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.marcada = !root.marcada; root.cambiada(root.marcada); } }
+}
+
+// QProgressBar: 14 de alto con borde, trozo turquesa (rojo si «alto», ámbar si «bajo»). `valor` de 0 a 1.
+// `indeterminada` (range 0,0 de Qt): un trozo de la mitad del ancho que recorre la barra sin parar.
+export component Barra inherits Rectangle {
+    in property <float> valor;
+    in property <ClaseBarra> clase: ClaseBarra.normal;
+    in property <bool> indeterminada;
+    height: 14px;
+    background: Tema.campo;
+    border-radius: 6px; border-width: 1px; border-color: Tema.borde;
+    clip: true;
+    property <length> interior: root.width - 2px;
+    Rectangle {
+        x: 1px + (root.indeterminada ? (-root.interior / 2 + (root.interior * 1.5) * mod(animation-tick() / 1.6s, 1.0)) : 0px);
+        y: 1px; height: parent.height - 2px;
+        width: root.indeterminada ? root.interior / 2 : max(0.0, min(1.0, root.valor)) * (parent.width - 2px);
+        border-radius: 5px;
+        background: root.clase == ClaseBarra.alto ? Tema.peligro : root.clase == ClaseBarra.bajo ? Tema.aviso : Tema.acento;
+    }
+}
+
+// QComboBox: campo con flecha; la lista es un PopupWindow dentro de la propia ventana.
+export component Desplegable inherits Rectangle {
+    in property <[string]> opciones;
+    in-out property <int> actual;
+    in property <bool> activo: true;
+    in property <int> max-visibles: 18;   // setMaxVisibleItems: más allá, la lista se desplaza
+    callback elegida(int);
+    background: Tema.campo;
+    border-radius: 7px; border-width: 1px; border-color: Tema.borde;
+    min-height: 36px;
+    preferred-width: 150px;   // el texto largo se recorta (QComboBox con AdjustToMinimumContentsLength): no empuja a los vecinos
+    min-width: 0px;
+    HorizontalLayout {
+        padding-left: 9px; padding-right: 3px; padding-top: 7px; padding-bottom: 7px;
+        Text {
+            text: root.opciones[root.actual]; font-size: 14px; vertical-alignment: center;
+            color: root.activo ? Tema.texto : #55677c; overflow: clip;
+        }
+        Text { width: 22px; text: "▾"; font-family: Tema.simbolos; font-size: 12px; color: Tema.tenue; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    ta := TouchArea { enabled: root.activo; mouse-cursor: pointer; clicked => { lista.show(); } }
+    lista := PopupWindow {
+        x: 0; y: root.height; width: root.width;
+        height: min(root.opciones.length, root.max-visibles) * 32px + 10px;
+        Rectangle { background: Tema.tarjeta; border-radius: 7px; border-width: 1px; border-color: Tema.borde; }
+        Flickable {
+            content-height: root.opciones.length * 32px + 10px;
+            VerticalLayout {
+                padding: 5px;
+                for o[i] in root.opciones: Rectangle {
+                    height: 32px;
+                    background: it.has-hover ? Tema.seleccion : transparent;
+                    border-radius: 5px;
+                    Text { x: 10px; text: o; font-size: 14px; color: i == root.actual ? Tema.acento : Tema.texto; vertical-alignment: center; }
+                    it := TouchArea { clicked => { root.actual = i; root.elegida(i); } }
+                }
+            }
+        }
+    }
+}
+
+// QPlainTextEdit de solo lectura (monoespaciado) con texto de ayuda cuando está vacío.
+export component AreaTexto inherits Rectangle {
+    in property <string> texto;
+    in property <string> vacio;
+    in property <length> tamano: 13px;
+    background: Tema.campo;
+    border-radius: 7px; border-width: 1px; border-color: Tema.borde;
+    clip: true;
+    fl := Flickable {
+        x: 1px; y: 1px; width: parent.width - 13px; height: parent.height - 2px;
+        content-width: self.width;
+        content-height: max(self.height, ti.preferred-height + 14px);
+        ti := TextInput {
+            x: 9px; y: 7px; width: fl.content-width - 18px;
+            read-only: true; wrap: word-wrap; text: root.texto;
+            font-family: Tema.mono; font-size: root.tamano; color: Tema.texto;
+            selection-background-color: Tema.seleccion; selection-foreground-color: white;
+        }
+    }
+    property <bool> desborda: ti.preferred-height + 14px > root.height - 2px;
+    if root.texto == "": Text {
+        x: 10px; y: 8px; text: root.vacio; font-family: Tema.mono; font-size: root.tamano; color: #667789;
+    }
+    if root.desborda: Asa {
+        x: parent.width - 12px; y: 1px; height: parent.height - 2px;
+        visible-h: root.height; total-h: fl.content-height; pos <=> fl.content-y;
+    }
+}
+
+// QRadioButton: indicador redondo de 16 px (turquesa si está marcado), separación 8.
+export component Radio inherits Rectangle {
+    in property <string> texto;
+    in property <bool> marcado;
+    in property <bool> activo: true;
+    callback elegido();
+    min-height: 20px;
+    width: 24px + medida.preferred-width;   // sin esto, el reparto del sobrante de la fila lo estira
+    medida := Text { text: root.texto; font-size: 14px; visible: false; }
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle {
+            width: 16px; height: 16px; y: (parent.height - 16px) / 2;
+            background: root.marcado ? Tema.acento : Tema.campo;
+            border-radius: 8px; border-width: 1px; border-color: root.marcado ? Tema.acento : Tema.tenue;
+        }
+        Text { text: root.texto; font-size: 14px; color: root.activo ? Tema.texto : #55677c; vertical-alignment: center; }
+    }
+    TouchArea { enabled: root.activo; mouse-cursor: pointer; clicked => { root.elegido(); } }
+}
+
+// QPlainTextEdit editable con texto de ayuda cuando está vacío. `al-final` lleva el cursor y la vista al final (moveCursor(End)).
+export component AreaEditable inherits Rectangle {
+    in-out property <string> texto <=> ti.text;
+    in property <string> vacio;
+    in property <bool> solo-lectura;
+    callback editado(string);
+    background: Tema.campo;
+    border-radius: 7px; border-width: 1px; border-color: ti.has-focus ? Tema.acento : Tema.borde;
+    clip: true;
+    property <length> alto-texto: ti.preferred-height + 16px;
+    property <bool> desborda: root.alto-texto > root.height - 2px;
+    public function al-final() {
+        ti.set-selection-offsets(1000000, 1000000);
+        fl.content-y = -max(0px, root.alto-texto - (root.height - 2px));
+    }
+    public function seleccionar(inicio: int, fin: int) {
+        ti.focus();
+        ti.set-selection-offsets(inicio, fin);
+    }
+    public function copiar-todo() {
+        ti.select-all();
+        ti.copy();
+    }
+    fl := Flickable {
+        x: 1px; y: 1px; width: parent.width - 2px - 12px; height: parent.height - 2px; // el sitio de la barra va siempre reservado (si no, el ancho depende de la altura)
+        content-width: self.width;
+        content-height: max(self.height, root.alto-texto);
+        ti := TextInput {
+            x: 12px; y: 8px; width: fl.content-width - 24px;
+            read-only: root.solo-lectura; wrap: word-wrap;
+            font-size: 15px; line-height-factor: 1.03; color: Tema.texto;   // Qt redondea la altura de línea a 21 px, Slint da 20,4
+            selection-background-color: Tema.seleccion; selection-foreground-color: white;
+            edited => { root.editado(self.text); }
+        }
+    }
+    if ti.text == "": Text {
+        x: 13px; y: 9px; width: parent.width - 26px; text: root.vacio; font-size: 15px; color: #667789; wrap: word-wrap;
+    }
+    if root.desborda: Asa {
+        x: parent.width - 12px; y: 1px; height: parent.height - 2px;
+        visible-h: root.height; total-h: fl.content-height; pos <=> fl.content-y;
+    }
+}
+
+// QTableWidget: cabecera en negrita centrada, filas de 30 px alternas, selección de fila y rejilla. `anchos` son los de
+// las columnas 1.. (los calcula Rust con la fuente embebida); la columna 0 se estira.
+export component Tabla inherits Rectangle {
+    in property <[string]> columnas;
+    in property <[length]> anchos;
+    in property <[[string]]> filas;
+    in property <int> seleccion: -1;
+    callback elegida(int);
+    callback doble(int);
+    background: Tema.campo;
+    border-radius: 7px; border-width: 1px; border-color: Tema.borde;
+    clip: true;
+    property <length> alto-fila: 30px;
+    property <length> alto-cabecera: 36px;
+    out property <bool> desborda: root.filas.length * root.alto-fila > root.height - 2px - root.alto-cabecera;
+    Rectangle {
+        x: 1px; y: 1px; width: parent.width - 2px; height: root.alto-cabecera; background: #162b45;
+        Rectangle { y: parent.height - 1px; height: 1px; background: Tema.borde; }
+        HorizontalLayout {
+            for c[ci] in root.columnas: Rectangle {
+                horizontal-stretch: ci == 0 ? 1 : 0;
+                min-width: ci == 0 ? 0px : root.anchos[ci - 1];
+                max-width: ci == 0 ? 100000px : root.anchos[ci - 1];
+                Text { text: c; font-size: 14px; font-weight: 700; color: Tema.tenue; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+    }
+    fl := Flickable {
+        x: 1px; y: 1px + root.alto-cabecera; width: parent.width - 2px - (root.desborda ? 11px : 0px);
+        height: parent.height - 2px - root.alto-cabecera;
+        content-width: self.width; content-height: root.filas.length * root.alto-fila;
+        for fila[ri] in root.filas: Rectangle {
+            y: ri * root.alto-fila; width: fl.content-width; height: root.alto-fila;
+            background: ri == root.seleccion ? Tema.seleccion : (mod(ri, 2) == 0 ? Tema.campo : #0f2034);
+            Rectangle { y: parent.height - 1px; height: 1px; background: #1a2f4b; }
+            HorizontalLayout {
+                for celda[ci] in fila: Rectangle {
+                    horizontal-stretch: ci == 0 ? 1 : 0;
+                    min-width: ci == 0 ? 0px : root.anchos[ci - 1];
+                    max-width: ci == 0 ? 100000px : root.anchos[ci - 1];
+                    Rectangle { x: parent.width - 1px; width: 1px; background: #1a2f4b; }
+                    Text {
+                        x: 3px; width: parent.width - 7px; text: celda; font-size: 14px; overflow: elide;
+                        color: ri == root.seleccion ? white : Tema.texto; vertical-alignment: center;
+                    }
+                }
+            }
+            TouchArea {
+                clicked => { root.elegida(ri); }
+                double-clicked => { root.doble(ri); }
+            }
+        }
+    }
+    if root.desborda: Asa {
+        x: parent.width - 12px; y: 1px + root.alto-cabecera; height: parent.height - 2px - root.alto-cabecera;
+        visible-h: fl.height; total-h: fl.content-height; pos <=> fl.content-y;
+    }
+}
+
+// Solo para las pruebas: todos los iconos en fila, y un texto con símbolos que Noto Sans no trae (⚠ ≈ ✕) para ver el respaldo.
+export component VentanaIconos inherits Window {
+    background: Tema.fondo;
+    default-font-family: Tema.familia;
+    default-font-size: 14px;
+    VerticalLayout {
+        padding: 12px; spacing: 10px;
+        HorizontalLayout {
+            spacing: 14px; alignment: start;
+            for g in ["rebobinar", "▶", "avanzar", "■", "↑", "↓", "◀", "✎", "✕", "⚠"]: Icono { glifo: g; tamano: 22px; tinta: Tema.texto; }
+        }
+        Text { text: "⚠ Interrumpida  ≈ 0.4 GB  ✕"; color: Tema.texto; font-size: 14px; }
+    }
+}

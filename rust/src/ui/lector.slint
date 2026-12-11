@@ -1,0 +1,100 @@
+// Página Lector (lector.py). Fina: el estado y la lógica están en src/ui/ctrl/lector.rs.
+import { Tema, Boton, ClaseBoton, Etiqueta, ClaseEtiqueta, Tarjeta, Columna, Barra, Desplegable } from "tema.slint";
+
+export global LectorEstado {
+    in property <bool> abrir-activo: true;
+    in property <string> archivo: "Ninguna partitura abierta.";
+    in property <bool> archivo-abierto;
+    in property <[string]> instrumentos;
+    in property <int> instrumento-actual;
+    in property <bool> instrumento-activo: true;
+    in property <bool> tocar-activo;
+    in property <bool> parar-activo;
+    in property <bool> guardar-activo;
+    in property <bool> ocupada;
+    in property <string> estado;
+    in property <int> clase-estado;
+    in property <string> ms-negrita;
+    in property <string> ms-texto;
+    in property <bool> ms-bajar-visible;
+    in property <string> ms-bajar;
+    in property <string> av-negrita;
+    in property <string> av-texto;
+    in property <bool> av-bajar-visible;
+    in property <string> av-bajar;
+    in property <string> licencias;
+    callback abrir();
+    callback instrumento-elegido(int);
+    callback tocar();
+    callback parar();
+    callback guardar();
+    callback cancelar();
+    callback ms-bajar-pulsado();
+    callback av-bajar-pulsado();
+}
+
+export component PaginaLector inherits Rectangle {
+    background: Tema.fondo;
+    VerticalLayout {
+        padding-left: 22px; padding-right: 14px; padding-top: 18px; padding-bottom: 18px; spacing: 12px;
+        Etiqueta { text: "Lector de partituras"; clase: ClaseEtiqueta.titulo; }
+        Etiqueta { text: "Escucha cómo suena una partitura para comprobar que está bien escrita: la tuya exportada desde Partituras o cualquier otra."; clase: ClaseEtiqueta.tenue; }
+        Columna {
+            vertical-stretch: 1; espaciado: 14px;
+            Tarjeta {
+                titulo: "Partitura";
+                Etiqueta { text: "PDF, imagen (PNG, JPG, TIFF), MusicXML, MXL, MIDI o MuseScore. Se tocan solo las notas: la letra no se canta. Todas las partes suenan con el instrumento elegido."; clase: ClaseEtiqueta.tenue; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Boton { texto: "Abrir partitura…"; clase: ClaseBoton.primario; activo: LectorEstado.abrir-activo; pulsado => { LectorEstado.abrir(); } }
+                    Etiqueta { horizontal-stretch: 1; text: LectorEstado.archivo; clase: LectorEstado.archivo-abierto ? ClaseEtiqueta.normal : ClaseEtiqueta.tenue; vertical-alignment: center; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Etiqueta { text: "Instrumento:"; ajustar: false; vertical-alignment: center; }
+                    Desplegable { width: 155px; opciones: LectorEstado.instrumentos; actual: LectorEstado.instrumento-actual; activo: LectorEstado.instrumento-activo; elegida(i) => { LectorEstado.instrumento-elegido(i); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Boton { texto: "▶ Interpretar"; clase: ClaseBoton.primario; activo: LectorEstado.tocar-activo; pulsado => { LectorEstado.tocar(); } }
+                    Boton { texto: "■ Parar"; activo: LectorEstado.parar-activo; pulsado => { LectorEstado.parar(); } }
+                    Boton { texto: "Guardar audio…"; activo: LectorEstado.guardar-activo; pulsado => { LectorEstado.guardar(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    if LectorEstado.ocupada: Boton { texto: "Cancelar"; clase: ClaseBoton.peligro; pulsado => { LectorEstado.cancelar(); } }
+                }
+                if LectorEstado.ocupada: Barra { indeterminada: true; height: 8px; }
+                Etiqueta {
+                    text: LectorEstado.estado; min-height: 18px;
+                    clase: LectorEstado.clase-estado == 2 ? ClaseEtiqueta.error : ClaseEtiqueta.tenue;
+                }
+            }
+            Tarjeta {
+                titulo: "Componentes";
+                HorizontalLayout {
+                    spacing: 0px;
+                    Etiqueta { text: LectorEstado.ms-negrita; negrita: true; ajustar: false; }
+                    Etiqueta { text: LectorEstado.ms-texto; ajustar: false; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if LectorEstado.ms-bajar-visible: HorizontalLayout {
+                    spacing: 8px;
+                    Boton { texto: LectorEstado.ms-bajar; pulsado => { LectorEstado.ms-bajar-pulsado(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 0px;
+                    Etiqueta { text: LectorEstado.av-negrita; negrita: true; ajustar: false; }
+                    Etiqueta { text: LectorEstado.av-texto; ajustar: false; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                if LectorEstado.av-bajar-visible: HorizontalLayout {
+                    spacing: 8px;
+                    Boton { texto: LectorEstado.av-bajar; pulsado => { LectorEstado.av-bajar-pulsado(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Etiqueta { text: LectorEstado.licencias; clase: ClaseEtiqueta.tenue; }
+            }
+        }
+    }
+}
