@@ -522,8 +522,8 @@ export component PaginaPartituras inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 Centro { BotonH { texto: "Atajos de teclado"; pulsado => { PartiturasEstado.atajos(); } } }
                 Sep { }
-                Centro { Desplegable { width: 203px; opciones: PartiturasEstado.claves; actual: PartiturasEstado.clave-actual; elegida(i) => { PartiturasEstado.clave-elegida(i); } } }
-                Centro { Desplegable { width: 299px; opciones: PartiturasEstado.tonalidades; actual: PartiturasEstado.tonalidad-actual; elegida(i) => { PartiturasEstado.tonalidad-elegida(i); } } }
+                Centro { Desplegable { arriba: true; width: 203px; opciones: PartiturasEstado.claves; actual: PartiturasEstado.clave-actual; elegida(i) => { PartiturasEstado.clave-elegida(i); } } }
+                Centro { Desplegable { arriba: true; width: 299px; opciones: PartiturasEstado.tonalidades; actual: PartiturasEstado.tonalidad-actual; elegida(i) => { PartiturasEstado.tonalidad-elegida(i); } } }
                 Centro { BotonH { texto: "Tempo…"; activo: PartiturasEstado.tempo-boton-activo; pulsado => { PartiturasEstado.editar-tempo(); } } }
                 Centro { BotonH { texto: "Ajustar compases"; activo: PartiturasEstado.compases-activo; pulsado => { PartiturasEstado.ajustar-compases(); } } }
                 Centro { BotonH { texto: "Añadir instrumentos"; activo: PartiturasEstado.instrumentos-activo; pulsado => { PartiturasEstado.anadir-instrumentos(); } } }

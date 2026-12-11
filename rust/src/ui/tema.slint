@@ -263,6 +263,9 @@ export component Desplegable inherits Rectangle {
     in-out property <int> actual;
     in property <bool> activo: true;
     in property <int> max-visibles: 18;   // setMaxVisibleItems: más allá, la lista se desplaza
+    // En la barra inferior la lista no cabe debajo: si el sistema la sube, tapa el desplegable y el clic
+    // que debía cerrarla elige la última opción. Ahí se abre hacia arriba.
+    in property <bool> arriba: false;
     callback elegida(int);
     background: Tema.campo;
     border-radius: 7px; border-width: 1px; border-color: Tema.borde;
@@ -279,7 +282,7 @@ export component Desplegable inherits Rectangle {
     }
     ta := TouchArea { enabled: root.activo; mouse-cursor: pointer; clicked => { lista.show(); } }
     lista := PopupWindow {
-        x: 0; y: root.height; width: root.width;
+        x: 0; y: root.arriba ? -self.height : root.height; width: root.width;
         height: min(root.opciones.length, root.max-visibles) * 32px + 10px;
         Rectangle { background: Tema.tarjeta; border-radius: 7px; border-width: 1px; border-color: Tema.borde; }
         Flickable {
