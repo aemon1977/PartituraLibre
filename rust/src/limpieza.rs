@@ -49,7 +49,9 @@ pub fn es_carpeta_del_programa(carpeta: &Path) -> bool {
 
 /// Lanza un proceso independiente que borra la carpeta cuando la app se cierre. La app debe salir justo después.
 pub fn desinstalar() -> io::Result<()> {
-    use std::process::{Command, Stdio};
+    use std::process::Command;
+    #[cfg(not(windows))]
+    use std::process::Stdio;
     let raiz = rutas::raiz();
     if !es_carpeta_del_programa(&raiz) {
         return Err(io::Error::other(format!("Por seguridad no se borra {}: no parece la carpeta de Partitura Libre.", raiz.display())));

@@ -225,8 +225,9 @@ fn extraer(archivo: &Path, carpeta: &Path) -> Result<bool, ErrorDescarga> {
 #[cfg(windows)]
 fn avanzar_asistente(proceso: &mut Child, limite: Duration) -> std::io::Result<std::process::ExitStatus> {
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetDlgItem, GetWindowThreadProcessId, IsWindowEnabled,
+    use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetDlgItem, GetWindowThreadProcessId,
                                                       IsWindowVisible, PostMessageW, WM_COMMAND};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
     struct Datos { pid: u32, ventanas: Vec<HWND> }
     unsafe extern "system" fn ver(h: HWND, l: LPARAM) -> i32 {
         let d = unsafe { &mut *(l as *mut Datos) };
