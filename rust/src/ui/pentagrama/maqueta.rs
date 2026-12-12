@@ -279,6 +279,22 @@ impl Pentagrama {
                 _ => compases.push(vec![p]),
             }
         }
+        // Los compases vacíos del principio (intro sin instrumentos escritos) no se dibujan: la partitura empieza
+        // donde hay música. Su marca de tempo pasa al primer compás que queda.
+        let vacio = |c: &Vec<Pieza>| {
+            c.iter().all(|p| p.silencio == Some("redonda") && p.versos.is_empty() && p.acorde.is_none() && p.rotulo.is_none())
+                && !self.signos.contains_key(&c[0].compas)
+        };
+        let delante = compases.iter().take_while(|c| vacio(c)).count();
+        if delante < compases.len() {
+            let tempo = compases[..delante].iter().flatten().rev().find(|p| p.tempo.is_some()).map(|p| (p.tempo.clone(), p.tempo_t));
+            compases.drain(..delante);
+            if let (Some((marca, t)), Some(p)) = (tempo, compases.first_mut().and_then(|c| c.first_mut())) {
+                if p.tempo.is_none() {
+                    (p.tempo, p.tempo_t) = (marca, t);
+                }
+            }
+        }
         let mut salida: Vec<Pieza> = vec![];
         let mut grupo: Vec<Vec<Pieza>> = vec![];
         let cerrar = |grupo: &mut Vec<Vec<Pieza>>, salida: &mut Vec<Pieza>| {
