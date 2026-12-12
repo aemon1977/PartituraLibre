@@ -269,7 +269,7 @@ impl Pentagrama {
 
     /// `_juntar_silencios`: varios compases seguidos en silencio, como uno con su número encima.
     fn juntar_silencios(&self, piezas: Vec<Pieza>) -> Vec<Pieza> {
-        if !self.plegar || self.insertar {
+        if self.insertar {
             return piezas;
         }
         let mut compases: Vec<Vec<Pieza>> = vec![];
@@ -279,10 +279,10 @@ impl Pentagrama {
                 _ => compases.push(vec![p]),
             }
         }
-        // Los compases vacíos del principio (intro sin instrumentos escritos) no se dibujan: la partitura empieza
-        // donde hay música. Su marca de tempo pasa al primer compás que queda.
+        // Los compases sin notas del principio (intro sin instrumentos escritos, aunque tenga acordes) no se dibujan:
+        // la partitura empieza donde hay notas. Su marca de tempo pasa al primer compás que queda.
         let vacio = |c: &Vec<Pieza>| {
-            c.iter().all(|p| p.silencio == Some("redonda") && p.versos.is_empty() && p.acorde.is_none() && p.rotulo.is_none())
+            c.iter().all(|p| p.silencio == Some("redonda") && p.versos.is_empty())
                 && !self.signos.contains_key(&c[0].compas)
         };
         let delante = compases.iter().take_while(|c| vacio(c)).count();
@@ -294,6 +294,9 @@ impl Pentagrama {
                     (p.tempo, p.tempo_t) = (marca, t);
                 }
             }
+        }
+        if !self.plegar {
+            return compases.into_iter().flatten().collect();
         }
         let mut salida: Vec<Pieza> = vec![];
         let mut grupo: Vec<Vec<Pieza>> = vec![];
