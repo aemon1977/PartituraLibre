@@ -5,7 +5,7 @@ name: Paquete Windows (Rust)
 
 on:
   push:
-    branches: [rust]
+    branches: [main, rust]
     paths: ["rust/**", ".github/workflows/windows-rust.yml"]
   workflow_dispatch:
   release:
