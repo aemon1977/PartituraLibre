@@ -1,6 +1,6 @@
 # Paquetes de la versión Rust para Windows 11 x64 y Linux x64. Cada uno se compila en su sistema (ort-sys no trae
-# binarios para compilar en cruzado), Linux en Ubuntu 22.04 para que su glibc antigua sirva en Debian 12/13 y
-# Ubuntu 22.04/24.04. Lanzar a mano (Actions → Run workflow) o al publicar una versión: deja los paquetes como
+# binarios para compilar en cruzado), Linux en Ubuntu 24.04: ONNX Runtime precompilado pide glibc 2.38 o posterior,
+# así que sirve en Debian 13, Ubuntu 24.04 y posteriores (el puente no se instala en Linux más antiguos). Lanzar a mano (Actions → Run workflow) o al publicar una versión: deja los paquetes como
 # artefactos y, al publicar, los sube a la versión. Llevan el puente (rust/puente) para que las 1.x en Python se
 # actualicen solas a esta.
 name: Paquetes (Rust)
@@ -135,7 +135,7 @@ jobs:
           gh release upload "${{ github.event.release.tag_name }}" $zip PartituraLibre-windows11-x64.zip "PartituraLibre-$env:VERSION-windows11-x64.exe" --clobber
 
   linux:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -153,9 +153,14 @@ jobs:
           cp target/release/{PartituraLibre,notas,voz,separar} "$D/"
           cp -r recursos "$D/"
           cp ../LICENSE "$D/"
+          # iniciar-linux.sh solo dentro de app/rust: así el actualizador de la 1.x no lo pone (y deja el suyo) hasta
+          # que el puente comprueba que este Linux puede con la versión Rust. Quien descarga de cero abre ./PartituraLibre.
           printf '%s\n' '#!/bin/sh' '# Partitura Libre (Rust): abre el programa. Con --diagnostico, solo el informe.' \
-            'DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)' 'exec "$DIR/PartituraLibre" "$@"' > "$D/iniciar-linux.sh"
-          chmod +x "$D/iniciar-linux.sh"
+            'DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)' 'exec "$DIR/PartituraLibre" "$@"' > "$D/app/rust/iniciar-linux.sh"
+          chmod +x "$D/app/rust/iniciar-linux.sh"
+          # Que el puente pida la glibc que de verdad hace falta
+          G=$(objdump -T target/release/{PartituraLibre,notas,voz,separar} | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          grep -q "GLIBC_MINIMA = ($(echo "${G#GLIBC_}" | cut -d. -f1-2 | sed 's/\./, /'))" puente/lanzar.py || { echo "El binario pide $G: actualiza GLIBC_MINIMA en puente/lanzar.py"; exit 1; }
           for c in models data config logs temp; do mkdir -p "$D/$c"; echo "Partitura Libre guarda aquí sus archivos. Se puede borrar junto con toda la carpeta." > "$D/$c/LEEME.txt"; done
           # Puente para las instalaciones Python (1.x): ver rust/puente/lanzar.py
           cp puente/lanzar.py "$D/app/partitura_libre/"
@@ -166,7 +171,7 @@ jobs:
         run: |
           P="$RUNNER_TEMP/prueba ñ"
           mkdir -p "$P" && cp -a paquete/PartituraLibre "$P/"
-          "$P/PartituraLibre/iniciar-linux.sh" --diagnostico | tee "$RUNNER_TEMP/diag.txt"
+          "$P/PartituraLibre/PartituraLibre" --diagnostico | tee "$RUNNER_TEMP/diag.txt"
           grep -q "Partitura Libre $VERSION" "$RUNNER_TEMP/diag.txt" || { echo "El paquete no arranca"; exit 1; }
       - name: Comprimir
         run: tar -czf "PartituraLibre-$VERSION-linux-x64.tar.gz" -C paquete PartituraLibre

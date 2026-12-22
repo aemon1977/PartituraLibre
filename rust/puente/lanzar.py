@@ -20,6 +20,25 @@ RUST = RAIZ / "app" / "rust"
 WINDOWS = sys.platform == "win32"
 PROGRAMA = RAIZ / ("PartituraLibre.exe" if WINDOWS else "PartituraLibre")
 SOLO_PYTHON = ("--reparar", "--si")   # opciones del lanzador viejo que la versión Rust no tiene
+# glibc de Ubuntu 24.04, donde se compila (ONNX Runtime precompilado no enlaza con menos; la prueba de GitHub lo vigila)
+GLIBC_MINIMA = (2, 39)
+
+
+def glibc_suficiente():
+    if WINDOWS:
+        return True
+    try:
+        v = os.confstr("CS_GNU_LIBC_VERSION").split()[1]
+        return tuple(int(x) for x in v.split(".")[:2]) >= GLIBC_MINIMA
+    except (ValueError, OSError, IndexError, AttributeError):
+        return False
+
+
+# Linux demasiado antiguo: se falla al importar. El lanzador viejo lo importa como prueba y, si falla, restaura
+# su app/ y sigue en Python. En Linux iniciar-linux.sh no viene fuera de app/rust: el suyo no se ha tocado.
+if RUST.is_dir() and not glibc_suficiente():
+    raise ImportError(f"La versión 2 necesita glibc {GLIBC_MINIMA[0]}.{GLIBC_MINIMA[1]} o posterior "
+                      "(Debian 13, Ubuntu 24.04 o más nuevo). Se sigue con la versión anterior.")
 
 
 def colocar(rust=RUST, raiz=RAIZ):

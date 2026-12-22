@@ -18,12 +18,12 @@ Creado por **aemon1977** · [github.com/aemon1977/PartituraLibre](https://github
 | Sistema | Descarga (siempre la última versión) |
 |---|---|
 | **Windows 10/11** (64 bits) | [PartituraLibre-windows11-x64.zip](https://github.com/aemon1977/PartituraLibre/releases/latest/download/PartituraLibre-windows11-x64.zip) |
-| **Linux** (Debian 12/13, Ubuntu 22.04/24.04 y posteriores, 64 bits) | [PartituraLibre-linux-x64.tar.gz](https://github.com/aemon1977/PartituraLibre/releases/latest/download/PartituraLibre-linux-x64.tar.gz) |
+| **Linux** (Debian 13, Ubuntu 24.04 y posteriores, 64 bits) | [PartituraLibre-linux-x64.tar.gz](https://github.com/aemon1977/PartituraLibre/releases/latest/download/PartituraLibre-linux-x64.tar.gz) |
 
 **No hay que instalar nada.** (En Linux basta con tener un escritorio gráfico, como el de cualquier Debian, Ubuntu, Mint o Fedora.) El paquete lleva el programa y sus motores de notas; los modelos de voz y el separador se descargan desde Ajustes, dentro de la misma carpeta. Descomprímelo en una carpeta tuya y ábrelo:
 
 - **Windows:** doble clic en **`PartituraLibre.exe`**. Si Windows avisa de que viene de Internet, elige «Más información → Ejecutar de todas formas» (el programa no está firmado).
-- **Linux:** `./iniciar-linux.sh` desde una terminal en esa carpeta.
+- **Linux:** `./PartituraLibre` desde una terminal en esa carpeta.
 
 El programa se actualiza solo cuando se publica una versión nueva (las versiones 1.x, hechas en Python, también se actualizan solas a esta). Todas las versiones: [Releases](https://github.com/aemon1977/PartituraLibre/releases).
 
