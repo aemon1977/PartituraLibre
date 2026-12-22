@@ -1,6 +1,6 @@
 # Paquete de Windows 11 x64 de la versión Rust. Se compila en una máquina Windows de GitHub porque
 # ort-sys no trae binarios para compilar en cruzado desde Linux. Lanzar a mano (Actions → Run workflow)
-# o al publicar una versión; deja el .zip como artefacto (y lo sube a la versión si la hay).
+# o al publicar una versión; deja el .zip como artefacto (y lo sube a la versión si la hay, con el puente para las 1.x).
 name: Paquete Windows (Rust)
 
 on:
@@ -36,6 +36,14 @@ jobs:
           foreach ($b in "PartituraLibre", "notas", "voz", "separar") { Copy-Item "target\release\$b.exe" $d }
           Copy-Item recursos -Destination $d -Recurse
           Copy-Item ..\LICENSE $d
+          # Puente para las instalaciones Python (1.x): su actualizador solo acepta un app\ con la versión y solo
+          # conserva app\ y PartituraLibre.exe, así que lo de Rust viaja también dentro de app\rust (ver puente\lanzar.py).
+          $p = "$d\app\partitura_libre"
+          New-Item -ItemType Directory -Force $p, "$d\app\rust" | Out-Null
+          Copy-Item puente\lanzar.py $p
+          "__version__ = `"$v`"" | Out-File "$p\__init__.py" -Encoding utf8NoBOM
+          foreach ($b in "PartituraLibre", "notas", "voz", "separar") { Copy-Item "target\release\$b.exe" "$d\app\rust" }
+          Copy-Item recursos -Destination "$d\app\rust" -Recurse
           foreach ($c in "models", "data", "config", "logs", "temp") {
             New-Item -ItemType Directory -Force "$d\$c" | Out-Null
             "Partitura Libre guarda aqui sus archivos. Se puede borrar junto con toda la carpeta." | Out-File "$d\$c\LEEME.txt" -Encoding utf8
@@ -53,6 +61,30 @@ jobs:
                -RedirectStandardOutput "$env:RUNNER_TEMP\diag.txt"
           Get-Content "$env:RUNNER_TEMP\diag.txt" -Encoding utf8
           if (-not (Select-String -Path "$env:RUNNER_TEMP\diag.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "El paquete no arranca" }
+      - name: Una instalación Python 1.10.1 se actualiza sola a esta versión
+        if: github.event_name != 'push'   # descarga el paquete completo de la 1.10.1 (~900 MB)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $a = Join-Path $env:RUNNER_TEMP "vieja ñ"
+          gh release download v1.10.1 -p PartituraLibre-windows11-x64.zip -D $env:RUNNER_TEMP -R $env:GITHUB_REPOSITORY
+          7z x "$env:RUNNER_TEMP\PartituraLibre-windows11-x64.zip" "-o$a" | Out-Null
+          $d = "$a\PartituraLibre"
+          # Lo que deja preparar() de la 1.10.1 tras descargar y comprobar este paquete
+          New-Item -ItemType Directory -Force "$d\runtime\actualizacion" | Out-Null
+          Copy-Item paquete\PartituraLibre "$d\runtime\actualizacion" -Recurse
+          "mis datos" | Out-File "$d\data\mio.txt"
+          # El lanzador viejo aplica la actualización y abre el puente, que coloca y abre la versión Rust
+          Start-Process -FilePath "$d\PartituraLibre.exe" -ArgumentList "--diagnostico" -Wait -NoNewWindow `
+                        -RedirectStandardOutput "$env:RUNNER_TEMP\puente.txt"
+          Get-Content "$env:RUNNER_TEMP\puente.txt" -Encoding utf8
+          if (-not (Select-String "$env:RUNNER_TEMP\puente.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "No arrancó la versión Rust" }
+          foreach ($f in "notas.exe", "voz.exe", "separar.exe", "recursos\nmp.onnx", "data\mio.txt") { if (-not (Test-Path "$d\$f")) { throw "Falta $f" } }
+          # Y desde ahora el doble clic abre Rust directamente
+          Start-Process -FilePath "$d\PartituraLibre.exe" -ArgumentList "--diagnostico" -Wait -NoNewWindow `
+                        -RedirectStandardOutput "$env:RUNNER_TEMP\despues.txt"
+          if (-not (Select-String "$env:RUNNER_TEMP\despues.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "PartituraLibre.exe no es el de Rust" }
       - name: Comprimir
         shell: pwsh
         run: |
@@ -67,4 +99,10 @@ jobs:
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.event.release.tag_name }}" (Get-Item PartituraLibre-*-windows11-x64.zip).FullName --clobber
+        # El .zip con número (actualizador de la 1.x), el mismo con nombre fijo (enlace del README) y el .exe suelto
+        # (actualizador de la versión Rust).
+        run: |
+          $zip = "PartituraLibre-$env:VERSION-windows11-x64.zip"
+          Copy-Item $zip PartituraLibre-windows11-x64.zip
+          Copy-Item target\release\PartituraLibre.exe "PartituraLibre-$env:VERSION-windows11-x64.exe"
+          gh release upload "${{ github.event.release.tag_name }}" $zip PartituraLibre-windows11-x64.zip "PartituraLibre-$env:VERSION-windows11-x64.exe" --clobber

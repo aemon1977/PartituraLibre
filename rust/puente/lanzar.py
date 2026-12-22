@@ -1,0 +1,49 @@
+"""Puente de la versión Python (1.x) a la versión Rust (2.x) en Windows. Solo stdlib.
+
+Va en el .zip de Windows como app/partitura_libre/lanzar.py, junto a un __init__.py con la versión. El
+actualizador de la 1.x acepta ese app/, lo pone en lugar del suyo, renueva PartituraLibre.exe y después
+ejecuta `python -m partitura_libre.lanzar`: es decir, esto. Aquí se colocan en la carpeta del programa los
+archivos de la versión Rust que vienen en app/rust/ y se abre PartituraLibre.exe, que ya es el de Rust.
+
+Importarlo no hace nada (el lanzador viejo lo importa para comprobar que la versión nueva arranca), y se
+puede ejecutar todas las veces que haga falta: iniciar-windows.bat pasa por aquí cada vez.
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[2]
+RUST = RAIZ / "app" / "rust"
+SOLO_PYTHON = ("--reparar", "--si")   # opciones del lanzador viejo que la versión Rust no tiene
+
+
+def colocar(rust=RUST, raiz=RAIZ):
+    """Copia app/rust/* en la carpeta del programa. No toca runtime/, models/, data/, config/ ni logs/."""
+    for origen in rust.iterdir():
+        destino = raiz / origen.name
+        if origen.is_dir():
+            shutil.copytree(origen, destino, dirs_exist_ok=True)
+        elif not destino.is_file() or destino.read_bytes() != origen.read_bytes():
+            if destino.exists():   # un .exe abierto (el lanzador viejo) no se puede sobrescribir, pero sí apartar
+                apartado = destino.with_name(destino.name + ".viejo")
+                try:
+                    apartado.unlink(missing_ok=True)
+                except PermissionError:
+                    pass
+                os.replace(destino, apartado)
+            shutil.copy2(origen, destino)
+
+
+def main(args):
+    colocar()
+    orden = [str(RAIZ / "PartituraLibre.exe"), *(a for a in args if a not in SOLO_PYTHON)]
+    if "--diagnostico" in args:
+        return subprocess.call(orden, cwd=RAIZ)
+    subprocess.Popen(orden, cwd=RAIZ, creationflags=0x00000008)   # DETACHED_PROCESS: sigue al cerrarse Python
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
