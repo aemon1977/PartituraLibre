@@ -61,36 +61,61 @@ jobs:
                -RedirectStandardOutput "$env:RUNNER_TEMP\diag.txt"
           Get-Content "$env:RUNNER_TEMP\diag.txt" -Encoding utf8
           if (-not (Select-String -Path "$env:RUNNER_TEMP\diag.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "El paquete no arranca" }
-      - name: Una instalación Python 1.10.1 se actualiza sola a esta versión
-        if: github.event_name != 'push'   # descarga el paquete completo de la 1.10.1 (~900 MB)
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $a = Join-Path $env:RUNNER_TEMP "vieja ñ"
-          gh release download v1.10.1 -p PartituraLibre-windows11-x64.zip -D $env:RUNNER_TEMP -R $env:GITHUB_REPOSITORY
-          7z x "$env:RUNNER_TEMP\PartituraLibre-windows11-x64.zip" "-o$a" | Out-Null
-          $d = "$a\PartituraLibre"
-          # Lo que deja preparar() de la 1.10.1 tras descargar y comprobar este paquete
-          New-Item -ItemType Directory -Force "$d\runtime\actualizacion" | Out-Null
-          Copy-Item paquete\PartituraLibre "$d\runtime\actualizacion" -Recurse
-          "mis datos" | Out-File "$d\data\mio.txt"
-          # El lanzador viejo aplica la actualización y abre el puente, que coloca y abre la versión Rust
-          Start-Process -FilePath "$d\PartituraLibre.exe" -ArgumentList "--diagnostico" -Wait -NoNewWindow `
-                        -RedirectStandardOutput "$env:RUNNER_TEMP\puente.txt"
-          Get-Content "$env:RUNNER_TEMP\puente.txt" -Encoding utf8
-          if (-not (Select-String "$env:RUNNER_TEMP\puente.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "No arrancó la versión Rust" }
-          foreach ($f in "notas.exe", "voz.exe", "separar.exe", "recursos\nmp.onnx", "data\mio.txt") { if (-not (Test-Path "$d\$f")) { throw "Falta $f" } }
-          # Y desde ahora el doble clic abre Rust directamente
-          Start-Process -FilePath "$d\PartituraLibre.exe" -ArgumentList "--diagnostico" -Wait -NoNewWindow `
-                        -RedirectStandardOutput "$env:RUNNER_TEMP\despues.txt"
-          if (-not (Select-String "$env:RUNNER_TEMP\despues.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "PartituraLibre.exe no es el de Rust" }
       - name: Comprimir
         shell: pwsh
         run: |
           Push-Location paquete
           7z a -tzip -mx=5 "..\PartituraLibre-$env:VERSION-windows11-x64.zip" PartituraLibre | Out-Null
           Pop-Location
+      - name: Una instalación Python 1.10.1 se actualiza sola a esta versión
+        if: github.event_name != 'push'   # descarga el paquete completo de la 1.10.1 (~900 MB)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ("${{ github.event_name }}" -eq "release" -and "${{ github.event.release.tag_name }}" -ne "v$env:VERSION") {
+            throw "La etiqueta ${{ github.event.release.tag_name }} no coincide con Cargo.toml ($env:VERSION): la 1.x rechazaría el paquete"
+          }
+          gh release download v1.10.1 -p PartituraLibre-windows11-x64.zip -D $env:RUNNER_TEMP -R $env:GITHUB_REPOSITORY
+          $zip = (Get-Item "PartituraLibre-$env:VERSION-windows11-x64.zip").FullName
+          $url = ([Uri]$zip).AbsoluteUri
+          $rust = (Get-FileHash target\release\PartituraLibre.exe).Hash
+          # Una 1.10.1 con datos, que descarga y prepara este paquete con su propio actualizador (como al aceptar el aviso)
+          function Vieja($nombre) {
+            $d = Join-Path $env:RUNNER_TEMP "$nombre ñ\PartituraLibre"
+            7z x "$env:RUNNER_TEMP\PartituraLibre-windows11-x64.zip" "-o$(Split-Path $d)" | Out-Null
+            New-Item -ItemType Directory -Force "$d\data" | Out-Null
+            "mis datos" | Out-File "$d\data\mio.txt"
+            $py = (Get-ChildItem "$d\runtime\python" -Filter python.exe -Recurse -Depth 1 | Select-Object -First 1).FullName
+            $env:PYTHONPATH = "$d\app"
+            & $py -s -c "from partitura_libre import actualizar as a; a.preparar({'url': r'$url', 'version': '$env:VERSION', 'sha256': ''}); print('preparada', a.pendiente())" | Out-Host
+            Remove-Item Env:PYTHONPATH
+            if ($LASTEXITCODE -ne 0) { throw "La 1.10.1 rechaza el paquete" }
+            return $d
+          }
+          function Comprobar($d) {
+            foreach ($f in "notas.exe", "voz.exe", "separar.exe", "recursos\nmp.onnx", "data\mio.txt") { if (-not (Test-Path "$d\$f")) { throw "Falta $f" } }
+            if ((Get-FileHash "$d\PartituraLibre.exe").Hash -ne $rust) { throw "PartituraLibre.exe no es el de Rust" }
+            if (Test-Path "$d\app\rust") { throw "Quedó app\rust" }
+          }
+          # 1) Con --diagnostico: el lanzador viejo sigue abierto, así que el puente es quien aparta y pone el .exe
+          $d = Vieja "diagnostico"
+          Start-Process -FilePath "$d\PartituraLibre.exe" -ArgumentList "--diagnostico" -Wait -NoNewWindow `
+                        -RedirectStandardOutput "$env:RUNNER_TEMP\puente.txt"
+          Get-Content "$env:RUNNER_TEMP\puente.txt" -Encoding utf8
+          if (-not (Select-String "$env:RUNNER_TEMP\puente.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "No arrancó la versión Rust" }
+          Comprobar $d
+          # 2) Con doble clic, como casi todo el mundo: el lanzador viejo se cierra y abre Python sin consola
+          $d = Vieja "doble clic"
+          Start-Process -FilePath "$d\PartituraLibre.exe"
+          Start-Sleep -Seconds 40
+          Get-Process PartituraLibre, pythonw -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 3
+          Comprobar $d
+          Start-Process -FilePath "$d\PartituraLibre.exe" -ArgumentList "--diagnostico" -Wait -NoNewWindow `
+                        -RedirectStandardOutput "$env:RUNNER_TEMP\despues.txt"
+          if (-not (Select-String "$env:RUNNER_TEMP\despues.txt" -Pattern "Partitura Libre $env:VERSION" -Encoding utf8)) { throw "Después no abre Rust" }
+          "La 1.10.1 se actualiza a $env:VERSION (diagnóstico y doble clic)"
       - uses: actions/upload-artifact@v4
         with:
           name: PartituraLibre-windows11-x64

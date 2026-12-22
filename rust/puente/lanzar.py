@@ -6,7 +6,7 @@ ejecuta `python -m partitura_libre.lanzar`: es decir, esto. Aquí se colocan en 
 archivos de la versión Rust que vienen en app/rust/ y se abre PartituraLibre.exe, que ya es el de Rust.
 
 Importarlo no hace nada (el lanzador viejo lo importa para comprobar que la versión nueva arranca), y se
-puede ejecutar todas las veces que haga falta: iniciar-windows.bat pasa por aquí cada vez.
+puede ejecutar todas las veces que haga falta: iniciar-windows.bat pasa por aquí cada vez (y solo abre Rust).
 """
 import os
 import shutil
@@ -37,7 +37,9 @@ def colocar(rust=RUST, raiz=RAIZ):
 
 
 def main(args):
-    colocar()
+    if RUST.is_dir():   # solo la primera vez: después, el actualizador de Rust renueva PartituraLibre.exe y no hay que pisarlo
+        colocar()
+        shutil.rmtree(RUST, ignore_errors=True)
     orden = [str(RAIZ / "PartituraLibre.exe"), *(a for a in args if a not in SOLO_PYTHON)]
     if "--diagnostico" in args:
         return subprocess.call(orden, cwd=RAIZ)
