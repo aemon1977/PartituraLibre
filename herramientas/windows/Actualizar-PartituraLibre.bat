@@ -42,7 +42,9 @@ try {
         Invoke-WebRequest 'https://github.com/aemon1977/PartituraLibre/releases/latest/download/PartituraLibre-windows11-x64.zip' -OutFile $zip -UseBasicParsing
     }
     Write-Host 'Descomprimiendo...'
-    Expand-Archive $zip (Join-Path $tmp 'x') -Force
+    # .NET directo: Expand-Archive falla si PowerShell 5 se abre desde PowerShell 7 (se mezclan sus modulos)
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tmp 'x'))
     $nueva = Join-Path $tmp 'x\PartituraLibre'
     if (-not (Test-Path (Join-Path $nueva 'PartituraLibre.exe'))) { throw 'El paquete descargado no es el de Partitura Libre.' }
 
