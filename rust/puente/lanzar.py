@@ -66,7 +66,8 @@ def main(args):
         shutil.rmtree(RUST, ignore_errors=True)
     orden = [str(PROGRAMA), *(a for a in args if a not in SOLO_PYTHON)]
     if "--diagnostico" in args:
-        return subprocess.call(orden, cwd=RAIZ)
+        # explícitos: un programa de ventana (el .exe de Rust) no hereda la salida si no se le pasa
+        return subprocess.call(orden, cwd=RAIZ, stdout=sys.stdout, stderr=sys.stderr)
     if WINDOWS:   # DETACHED_PROCESS: sigue abierto al cerrarse Python
         subprocess.Popen(orden, cwd=RAIZ, creationflags=0x00000008)
     else:
