@@ -32,6 +32,17 @@ jobs:
           workspaces: rust
       - name: Compilar
         run: cargo build --release --bins
+      - name: Los .exe llevan dentro el icono original
+        shell: python
+        run: |
+          import struct
+          ico = open("../herramientas/windows/PartituraLibre.ico", "rb").read()
+          n = struct.unpack("<HHH", ico[:6])[2]
+          imagenes = [ico[o:o + t] for t, o in (struct.unpack("<II", ico[6 + 16 * i + 8:6 + 16 * i + 16]) for i in range(n))]
+          for b in ("PartituraLibre", "notas", "voz", "separar"):
+              exe = open(f"target/release/{b}.exe", "rb").read()
+              assert all(im in exe for im in imagenes), f"{b}.exe no lleva el icono"
+              print(f"{b}.exe: icono original ({n} tamaños)")
       - name: Montar la carpeta portable
         shell: pwsh
         run: |

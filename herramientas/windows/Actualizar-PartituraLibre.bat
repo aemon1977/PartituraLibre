@@ -34,6 +34,8 @@ try {
     Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $tmp | Out-Null
     $zip = $env:PARTITURA_LIBRE_ZIP   # solo para las pruebas: un .zip local en vez del de GitHub
+    $junto = Join-Path (Split-Path $env:PL_BAT) 'PartituraLibre-windows11-x64.zip'   # p. ej. en un pendrive, junto a este archivo
+    if (-not $zip -and (Test-Path $junto)) { $zip = $junto }
     if (-not $zip) {
         $zip = Join-Path $tmp 'PartituraLibre.zip'
         Write-Host 'Descargando la ultima version...'
