@@ -1,12 +1,14 @@
-# Paquete de Windows 11 x64 de la versión Rust. Se compila en una máquina Windows de GitHub porque
-# ort-sys no trae binarios para compilar en cruzado desde Linux. Lanzar a mano (Actions → Run workflow)
-# o al publicar una versión; deja el .zip como artefacto (y lo sube a la versión si la hay, con el puente para las 1.x).
-name: Paquete Windows (Rust)
+# Paquetes de la versión Rust para Windows 11 x64 y Linux x64. Cada uno se compila en su sistema (ort-sys no trae
+# binarios para compilar en cruzado), Linux en Ubuntu 22.04 para que su glibc antigua sirva en Debian 12/13 y
+# Ubuntu 22.04/24.04. Lanzar a mano (Actions → Run workflow) o al publicar una versión: deja los paquetes como
+# artefactos y, al publicar, los sube a la versión. Llevan el puente (rust/puente) para que las 1.x en Python se
+# actualicen solas a esta.
+name: Paquetes (Rust)
 
 on:
   push:
     branches: [main, rust]
-    paths: ["rust/**", ".github/workflows/windows-rust.yml"]
+    paths: ["rust/**", ".github/workflows/paquetes-rust.yml"]
   workflow_dispatch:
   release:
     types: [published]
@@ -131,3 +133,88 @@ jobs:
           Copy-Item $zip PartituraLibre-windows11-x64.zip
           Copy-Item target\release\PartituraLibre.exe "PartituraLibre-$env:VERSION-windows11-x64.exe"
           gh release upload "${{ github.event.release.tag_name }}" $zip PartituraLibre-windows11-x64.zip "PartituraLibre-$env:VERSION-windows11-x64.exe" --clobber
+
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Herramientas para compilar (solo en esta máquina)
+        run: sudo apt-get update && sudo apt-get install -y pkg-config cmake clang libasound2-dev libfontconfig1-dev libxkbcommon-dev
+      - name: Compilar
+        run: cargo build --release --bins
+      - name: Montar la carpeta portable
+        run: |
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "VERSION=$V" >> "$GITHUB_ENV"
+          D=paquete/PartituraLibre
+          mkdir -p "$D/app/partitura_libre" "$D/app/rust"
+          cp target/release/{PartituraLibre,notas,voz,separar} "$D/"
+          cp -r recursos "$D/"
+          cp ../LICENSE "$D/"
+          printf '%s\n' '#!/bin/sh' '# Partitura Libre (Rust): abre el programa. Con --diagnostico, solo el informe.' \
+            'DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)' 'exec "$DIR/PartituraLibre" "$@"' > "$D/iniciar-linux.sh"
+          chmod +x "$D/iniciar-linux.sh"
+          for c in models data config logs temp; do mkdir -p "$D/$c"; echo "Partitura Libre guarda aquí sus archivos. Se puede borrar junto con toda la carpeta." > "$D/$c/LEEME.txt"; done
+          # Puente para las instalaciones Python (1.x): ver rust/puente/lanzar.py
+          cp puente/lanzar.py "$D/app/partitura_libre/"
+          echo "__version__ = \"$V\"" > "$D/app/partitura_libre/__init__.py"
+          cp target/release/{PartituraLibre,notas,voz,separar} "$D/app/rust/"
+          cp -r recursos "$D/app/rust/"
+      - name: Probar el paquete en una carpeta nueva
+        run: |
+          P="$RUNNER_TEMP/prueba ñ"
+          mkdir -p "$P" && cp -a paquete/PartituraLibre "$P/"
+          "$P/PartituraLibre/iniciar-linux.sh" --diagnostico | tee "$RUNNER_TEMP/diag.txt"
+          grep -q "Partitura Libre $VERSION" "$RUNNER_TEMP/diag.txt" || { echo "El paquete no arranca"; exit 1; }
+      - name: Comprimir
+        run: tar -czf "PartituraLibre-$VERSION-linux-x64.tar.gz" -C paquete PartituraLibre
+      - name: Una instalación Python 1.10.1 se actualiza sola a esta versión
+        if: github.event_name != 'push'   # descarga el paquete completo de la 1.10.1 (~930 MB)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" = release ] && [ "${{ github.event.release.tag_name }}" != "v$VERSION" ]; then
+            echo "La etiqueta no coincide con Cargo.toml ($VERSION): la 1.x rechazaría el paquete"; exit 1
+          fi
+          gh release download v1.10.1 -p PartituraLibre-linux-x64.tar.gz -D "$RUNNER_TEMP" -R "$GITHUB_REPOSITORY"
+          URL="file://$PWD/PartituraLibre-$VERSION-linux-x64.tar.gz"
+          vieja() {   # una 1.10.1 con datos que descarga y prepara este paquete con su propio actualizador
+            D="$RUNNER_TEMP/$1 ñ/PartituraLibre"
+            mkdir -p "$(dirname "$D")" && tar -xzf "$RUNNER_TEMP/PartituraLibre-linux-x64.tar.gz" -C "$(dirname "$D")"
+            mkdir -p "$D/data" && echo "mis datos" > "$D/data/mio.txt"
+            PY=$(ls -d "$D"/runtime/python/cpython-3.11*/bin/python3.11 | head -1)
+            PYTHONPATH="$D/app" "$PY" -s -c "from partitura_libre import actualizar as a; a.preparar({'url': '$URL', 'version': '$VERSION', 'sha256': ''}); print('preparada', a.pendiente())"
+          }
+          comprobar() {
+            for f in PartituraLibre notas voz separar recursos/nmp.onnx data/mio.txt; do [ -e "$D/$f" ] || { echo "Falta $f"; exit 1; }; done
+            cmp "$D/PartituraLibre" target/release/PartituraLibre
+            [ ! -e "$D/app/rust" ] || { echo "Quedó app/rust"; exit 1; }
+            "$D/iniciar-linux.sh" --diagnostico | grep -q "Partitura Libre $VERSION" || { echo "Después no abre Rust"; exit 1; }
+          }
+          # 1) Con --diagnostico
+          vieja diagnostico
+          (cd "$D" && ./iniciar-linux.sh --diagnostico) | tee "$RUNNER_TEMP/puente.txt" || true
+          grep -q "Partitura Libre $VERSION" "$RUNNER_TEMP/puente.txt" || { echo "No arrancó la versión Rust"; exit 1; }
+          comprobar
+          # 2) Abriéndolo normal (aquí no hay pantalla: la ventana no llega a abrirse, pero la actualización sí)
+          vieja normal
+          (cd "$D" && timeout 40 ./iniciar-linux.sh) || true
+          sleep 3; pkill -f "$D/PartituraLibre" || true
+          comprobar
+          echo "La 1.10.1 se actualiza a $VERSION (diagnóstico y apertura normal)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PartituraLibre-linux-x64
+          path: rust/PartituraLibre-*-linux-x64.tar.gz
+      - name: Subir a la versión
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # El .tar.gz con número (actualizador de la 1.x), el mismo con nombre fijo (enlace del README) y el
+        # ejecutable suelto (actualizador de la versión Rust).
+        run: |
+          cp "PartituraLibre-$VERSION-linux-x64.tar.gz" PartituraLibre-linux-x64.tar.gz
+          cp target/release/PartituraLibre "PartituraLibre-$VERSION-linux-x64"
+          gh release upload "${{ github.event.release.tag_name }}" "PartituraLibre-$VERSION-linux-x64.tar.gz" PartituraLibre-linux-x64.tar.gz "PartituraLibre-$VERSION-linux-x64" --clobber

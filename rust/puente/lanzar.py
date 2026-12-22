@@ -1,9 +1,10 @@
-"""Puente de la versión Python (1.x) a la versión Rust (2.x) en Windows. Solo stdlib.
+"""Puente de la versión Python (1.x) a la versión Rust (2.x), en Windows y en Linux. Solo stdlib.
 
-Va en el .zip de Windows como app/partitura_libre/lanzar.py, junto a un __init__.py con la versión. El
-actualizador de la 1.x acepta ese app/, lo pone en lugar del suyo, renueva PartituraLibre.exe y después
-ejecuta `python -m partitura_libre.lanzar`: es decir, esto. Aquí se colocan en la carpeta del programa los
-archivos de la versión Rust que vienen en app/rust/ y se abre PartituraLibre.exe, que ya es el de Rust.
+Va en los paquetes como app/partitura_libre/lanzar.py, junto a un __init__.py con la versión. El
+actualizador de la 1.x acepta ese app/, lo pone en lugar del suyo, renueva su lanzador (PartituraLibre.exe
+o iniciar-linux.sh, que ya son los de Rust) y después ejecuta `python -m partitura_libre.lanzar`: es decir,
+esto. Aquí se colocan en la carpeta del programa los archivos de la versión Rust que vienen en app/rust/ y
+se abre la versión Rust.
 
 Importarlo no hace nada (el lanzador viejo lo importa para comprobar que la versión nueva arranca), y se
 puede ejecutar todas las veces que haga falta: iniciar-windows.bat pasa por aquí cada vez (y solo abre Rust).
@@ -16,6 +17,8 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
 RUST = RAIZ / "app" / "rust"
+WINDOWS = sys.platform == "win32"
+PROGRAMA = RAIZ / ("PartituraLibre.exe" if WINDOWS else "PartituraLibre")
 SOLO_PYTHON = ("--reparar", "--si")   # opciones del lanzador viejo que la versión Rust no tiene
 
 
@@ -34,16 +37,21 @@ def colocar(rust=RUST, raiz=RAIZ):
                     pass
                 os.replace(destino, apartado)
             shutil.copy2(origen, destino)
+            if not WINDOWS:
+                destino.chmod(0o755)
 
 
 def main(args):
     if RUST.is_dir():   # solo la primera vez: después, el actualizador de Rust renueva PartituraLibre.exe y no hay que pisarlo
         colocar()
         shutil.rmtree(RUST, ignore_errors=True)
-    orden = [str(RAIZ / "PartituraLibre.exe"), *(a for a in args if a not in SOLO_PYTHON)]
+    orden = [str(PROGRAMA), *(a for a in args if a not in SOLO_PYTHON)]
     if "--diagnostico" in args:
         return subprocess.call(orden, cwd=RAIZ)
-    subprocess.Popen(orden, cwd=RAIZ, creationflags=0x00000008)   # DETACHED_PROCESS: sigue al cerrarse Python
+    if WINDOWS:   # DETACHED_PROCESS: sigue abierto al cerrarse Python
+        subprocess.Popen(orden, cwd=RAIZ, creationflags=0x00000008)
+    else:
+        subprocess.Popen(orden, cwd=RAIZ, start_new_session=True)
     return 0
 
 
