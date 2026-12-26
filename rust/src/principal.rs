@@ -15,6 +15,8 @@ use partitura_libre::{config, proyectos, rutas};
 use slint::ComponentHandle;
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Sin medidor de MangoHud aunque la sesión lo active para todo (antes de crear hilos o la ventana).
+    unsafe { std::env::set_var("DISABLE_MANGOHUD", "1") };
     let _ = rutas::crear_carpetas();
     if std::env::args().any(|a| a == "--diagnostico") {
         // Como `iniciar-linux.sh --diagnostico` de Python: informe por la salida, sin ventana.

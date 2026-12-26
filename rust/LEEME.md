@@ -1,6 +1,6 @@
 # Partitura Libre en Rust
 
-Migración completa de Partitura Libre (Python/PySide6) a Rust con interfaz Slint, sin Python.
+Partitura Libre está hecho en Rust con interfaz Slint (desde la 2.0; las 1.x eran Python y su código queda en el historial de git, etiqueta `v1.10.1`).
 Estado, decisiones y diferencias con la versión Python: `PROGRESO.md`.
 
 - Compilar y abrir: `cargo build --release && ./probar-rust.sh`

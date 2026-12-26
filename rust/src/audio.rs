@@ -568,7 +568,7 @@ impl Grabadora {
     pub fn iniciar(&mut self) -> Result<(), ErrorAudio> {
         let (dev, equipo) = self.dispositivo_cpal()?;
         let abrir = |e: String| err(format!("No se pudo abrir el micrófono. {} Detalle: {e}", ayuda_micro()));
-        let conf = if equipo { dev.default_output_config() } else { dev.default_input_config() }.map_err(|e| abrir(e.to_string()))?;
+        let conf = if equipo { dev.default_output_config() } else { dev.default_input_config() }.map_err(|e| abrir(texto_cpal(&e)))?;
         self.sr = conf.sample_rate();
         self.preparar(equipo)?;
         let tx = self.tx.clone();
@@ -596,7 +596,7 @@ impl Grabadora {
             SampleFormat::I8 => flujo!(i8),
             otro => { self.cerrar_hilo(); return Err(abrir(format!("formato de muestra no soportado: {otro}"))); }
         };
-        let arrancado = f.map_err(|e| e.to_string()).and_then(|f| f.play().map(|()| f).map_err(|e| e.to_string()));
+        let arrancado = f.map_err(|e| texto_cpal(&e)).and_then(|f| f.play().map(|()| f).map_err(|e| texto_cpal(&e)));
         match arrancado {
             Ok(f) => { self.flujo = Some(f); Ok(()) }
             Err(e) => {
@@ -757,6 +757,46 @@ struct Sonando {
 static SONANDO: Mutex<Option<Sonando>> = Mutex::new(None);
 
 /// Hace sonar muestras mono por la salida predeterminada, sin esperar a que terminen.
+/// Texto de un fallo de cpal para la persona. «Ocupado» se explica: el mensaje de Windows no dice nada útil.
+fn texto_cpal(e: &cpal::Error) -> String {
+    if e.kind() == cpal::ErrorKind::DeviceBusy {
+        "otro programa tiene la tarjeta de sonido ocupada en exclusiva (por ejemplo, un programa de música que usa ASIO4ALL \
+         o el modo exclusivo de Windows). Ciérralo, o elige en él otra tarjeta, y vuelve a probar.".into()
+    } else {
+        e.to_string()
+    }
+}
+
+/// Abre `dev` y empieza a sonar `x`; devuelve el flujo y la marca de fin.
+fn abrir_salida(dev: &cpal::Device, x: &[f32], sr: u32) -> Result<(cpal::Stream, Arc<AtomicBool>), String> {
+    let conf = dev.default_output_config().map_err(|e| texto_cpal(&e))?;
+    let (canales, sr_s) = (conf.channels() as usize, conf.sample_rate());
+    let y = Arc::new(remuestrear(x, 1, sr, sr_s).map_err(|e| e.0)?);
+    let (fin, mut pos) = (Arc::new(AtomicBool::new(false)), 0usize);
+    let fin_cb = fin.clone();
+    macro_rules! salida {
+        ($t:ty) => {
+            dev.build_output_stream(conf.config(), move |d: &mut [$t], _| {
+                for f in d.chunks_mut(canales) {
+                    let v = y.get(pos).copied().unwrap_or(0.0);
+                    pos += 1;
+                    f.fill(<$t>::from_sample(v));
+                }
+                if pos >= y.len() { fin_cb.store(true, Ordering::SeqCst); }
+            }, |_| {}, None)
+        };
+    }
+    let s = match conf.sample_format() {
+        SampleFormat::F32 => salida!(f32),
+        SampleFormat::I16 => salida!(i16),
+        SampleFormat::I32 => salida!(i32),
+        SampleFormat::U16 => salida!(u16),
+        f => return Err(format!("formato de muestra no soportado: {f}")),
+    }.map_err(|e| texto_cpal(&e))?;
+    s.play().map_err(|e| texto_cpal(&e))?;
+    Ok((s, fin))
+}
+
 pub fn reproducir_muestras(x: Vec<f32>, sr: u32) -> Result<(), ErrorAudio> {
     parar_reproduccion();
     let (tx, rx) = mpsc::channel::<Result<(), String>>();
@@ -764,35 +804,19 @@ pub fn reproducir_muestras(x: Vec<f32>, sr: u32) -> Result<(), ErrorAudio> {
     let p2 = parar.clone();
     let hilo = std::thread::spawn(move || {
         // El flujo de cpal vive y muere en este hilo (en algunas plataformas no se puede mover entre hilos).
-        let r = (|| -> Result<(cpal::Stream, Arc<AtomicBool>), String> {
-            let dev = cpal::default_host().default_output_device().ok_or("no hay salida de audio")?;
-            let conf = dev.default_output_config().map_err(|e| e.to_string())?;
-            let (canales, sr_s) = (conf.channels() as usize, conf.sample_rate());
-            let y = Arc::new(remuestrear(&x, 1, sr, sr_s).map_err(|e| e.0)?);
-            let (fin, mut pos) = (Arc::new(AtomicBool::new(false)), 0usize);
-            let fin_cb = fin.clone();
-            macro_rules! salida {
-                ($t:ty) => {
-                    dev.build_output_stream(conf.config(), move |d: &mut [$t], _| {
-                        for f in d.chunks_mut(canales) {
-                            let v = y.get(pos).copied().unwrap_or(0.0);
-                            pos += 1;
-                            f.fill(<$t>::from_sample(v));
-                        }
-                        if pos >= y.len() { fin_cb.store(true, Ordering::SeqCst); }
-                    }, |_| {}, None)
-                };
+        // La predeterminada primero; si otro programa la tiene en exclusiva (ASIO4ALL, modo exclusivo), las demás.
+        let host = cpal::default_host();
+        let pred = host.default_output_device();
+        let id_pred = pred.as_ref().and_then(|d| d.id().ok());
+        let otras = host.output_devices().into_iter().flatten().filter(|d| d.id().ok() != id_pred);
+        let mut r = Err("no hay salida de audio".to_string());
+        for (i, dev) in pred.into_iter().chain(otras).enumerate() {
+            match abrir_salida(&dev, &x, sr) {
+                Ok(v) => { r = Ok(v); break; }
+                Err(e) if i == 0 => r = Err(e), // se informa del fallo de la predeterminada, que es la que importa
+                Err(_) => {}
             }
-            let s = match conf.sample_format() {
-                SampleFormat::F32 => salida!(f32),
-                SampleFormat::I16 => salida!(i16),
-                SampleFormat::I32 => salida!(i32),
-                SampleFormat::U16 => salida!(u16),
-                f => return Err(format!("formato de muestra no soportado: {f}")),
-            }.map_err(|e| e.to_string())?;
-            s.play().map_err(|e| e.to_string())?;
-            Ok((s, fin))
-        })();
+        }
         match r {
             Ok((s, fin)) => {
                 let _ = tx.send(Ok(()));
@@ -812,7 +836,7 @@ pub fn reproducir_muestras(x: Vec<f32>, sr: u32) -> Result<(), ErrorAudio> {
             *SONANDO.lock().unwrap() = Some(Sonando { parar, hilo });
             Ok(())
         }
-        Ok(Err(e)) => Err(err(format!("No se pudo reproducir por la salida de audio predeterminada. Detalle: {e}"))),
+        Ok(Err(e)) => Err(err(format!("No se pudo reproducir por ninguna salida de audio. Detalle: {e}"))),
         Err(_) => Err(err("No se pudo reproducir por la salida de audio predeterminada.")),
     }
 }

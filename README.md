@@ -45,7 +45,7 @@ No hay instalación: ver [Descargar](#descargar). Solo se descarga algo más si 
 
 ### Desde el código fuente (para desarrollo)
 
-Clonando el repositorio, `./iniciar-linux.sh` o `iniciar-windows.bat` descargan Python y los paquetes dentro de la carpeta en el primer arranque (≈ 1,4 GB). En Linux, desde el código, el audio usa la biblioteca `libportaudio2` del sistema; los paquetes de descarga llevan la suya.
+El programa está en Rust, en la carpeta `rust/`: `cd rust && cargo build --release && ./probar-rust.sh`. Detalles en [rust/LEEME.md](rust/LEEME.md).
 
 ## Uso
 
@@ -147,13 +147,13 @@ Modelos de voz, MuseScore portable, Audiveris, **Diagnóstico** (runtime, micró
 
 ## Actualizaciones
 
-Cada instalación se actualiza sola con la versión **de su propio sistema**: una de Windows baja el paquete de Windows (con su `PartituraLibre.exe`) y una de Linux, el de Linux (con su `iniciar-linux.sh`).
+Cada instalación se actualiza sola con la versión **de su propio sistema**: una de Windows baja el `PartituraLibre.exe` de Windows y una de Linux, el `PartituraLibre` de Linux.
 
 1. Al abrirse, el programa pregunta a GitHub cuál es la última versión. Solo pide el número de versión: no envía ningún dato tuyo.
 2. Si hay una más nueva, la descarga en segundo plano y comprueba que llega íntegra y que es la versión anunciada.
-3. La próxima vez que abras el programa (o al pulsar «Reiniciar ahora») se sustituye: el programa y su lanzador. Si la versión nueva necesita otras bibliotecas, se ponen al día solas dentro de la carpeta.
+3. La próxima vez que abras el programa (o al pulsar «Reiniciar ahora») se sustituye el ejecutable.
 
-Tus grabaciones, partituras, modelos y ajustes no se tocan, y la versión anterior se guarda en `app.anterior/`. Para volver a ella: `./iniciar-linux.sh --deshacer-actualizacion` o `PartituraLibre.exe --deshacer-actualizacion`.
+Tus grabaciones, partituras, modelos y ajustes no se tocan, y el ejecutable anterior se guarda al lado con la terminación `.anterior`.
 
 En *Ajustes → Acerca de* puedes buscar a mano, desactivar la consulta al abrir o pedir que pregunte antes de descargar. Cada versión publicada se prueba en GitHub actualizando una instalación antigua en Windows y en Linux.
 
@@ -170,10 +170,7 @@ Cada proyecto es una carpeta en `data/proyectos/` (o donde tú elijas).
 
 | Síntoma | Qué hacer |
 |---|---|
-| El lanzador dice que un conjunto de paquetes no funciona | `./iniciar-linux.sh --reparar` o `PartituraLibre.exe --reparar`. Reinstala dentro de la carpeta, nada global. |
-| Quiero ver qué falla sin abrir la ventana | `./iniciar-linux.sh --diagnostico` (o `PartituraLibre.exe --diagnostico` desde una terminal). |
-| «No se pudo cargar PortAudio» (Linux) | Con el paquete de descarga no debería pasar (lleva su PortAudio). Desde el código fuente, falta `libportaudio2` del sistema. |
-
+| Quiero ver qué falla sin abrir la ventana | `./PartituraLibre --diagnostico` (o `PartituraLibre.exe --diagnostico` desde una terminal), o *Ajustes → Diagnóstico*. |
 | «No se pudo abrir el micrófono» | Otro programa lo está usando o no hay permiso. Pulsa *Actualizar* y elige otro. En Windows: Configuración → Privacidad y seguridad → Micrófono. |
 | No aparece mi micrófono | Conéctalo y pulsa *Actualizar*. En Linux se listan los que publica PipeWire/PulseAudio; si no hay servidor de sonido se muestran los dispositivos ALSA. |
 | La transcripción sale vacía | El motor no encontró voz inteligible y no inventa texto. Si era música del propio equipo, grábala con «Sonido del equipo»; si es una canción, marca «Voz cantada»; revisa el idioma y prueba el modelo `medium`. |
@@ -181,7 +178,8 @@ Cada proyecto es una carpeta en `data/proyectos/` (o donde tú elijas).
 | «La toma está en silencio» | El micrófono está silenciado, apagado o no es la entrada elegida. Usa *Probar nivel*. |
 | «Grabación incompleta» | El equipo iba muy cargado o el disco se llenó. La toma se conserva; el aviso dice cuánto falta. |
 | La transcripción se cierra sola | Falta memoria: usa un modelo más pequeño. Detalle en `logs/motores.log`. |
-| No suena *▶ Oír* | Usa la salida de audio predeterminada del sistema: compruébala en el control de sonido. |
+| No suena *▶ Oír* | Usa la salida de audio predeterminada del sistema y, si está ocupada, prueba las demás: compruébala en el control de sonido. |
+| «otro programa tiene la tarjeta de sonido ocupada en exclusiva» (Windows) | Un programa de música con ASIO4ALL o en modo exclusivo acapara la tarjeta. Ciérralo o elige en él otra tarjeta. Para que no vuelva a pasar: *Configuración → Sistema → Sonido → (el dispositivo) → Propiedades → Opciones avanzadas* y desmarca «Permitir que las aplicaciones tomen el control exclusivo». |
 | MuseScore no arranca (Linux) | Es opcional. La copia portable necesita X11 o XWayland (lo normal en escritorios actuales). |
 | El Lector no lee un PDF | Audiveris solo reconoce partituras impresas; un escaneo debe ser nítido (300 ppp o más). Si el PDF lleva texto y música, solo se toma la música. El detalle del error queda en `logs/motores.log`. |
 | Audiveris no arranca (Linux) | Necesita las bibliotecas X11 habituales de un escritorio (`libxtst6`, `libxi6`, `libxrender1`); en un Debian o Ubuntu con escritorio ya están. |
@@ -193,11 +191,6 @@ La interfaz clásica (1.0, con tarjetas en dos columnas) se conserva en la etiqu
 
 ## Para desarrollo
 
-```sh
-./herramientas/probar.sh            # todas las pruebas, con el runtime portable
-./herramientas/bloquear.sh          # regenera app/requisitos/*.txt (bloqueos con hashes)
-./herramientas/publicar.sh "novedades"  # publica en GitHub la versión actual; las instalaciones se actualizarán
-python3 herramientas/empaquetar.py  # crea dist/ con los tres paquetes
-```
+El código está en `rust/` (ver [rust/LEEME.md](rust/LEEME.md)). Los paquetes de Windows y Linux los hace GitHub Actions al publicar una versión.
 
-Arquitectura y decisiones: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) · Licencias: [docs/LICENCIAS.md](docs/LICENCIAS.md) · Qué se ha probado de verdad: [docs/INFORME-PRUEBAS.md](docs/INFORME-PRUEBAS.md)
+Licencias: [docs/LICENCIAS.md](docs/LICENCIAS.md)
