@@ -4,7 +4,7 @@
 cd "$(dirname "$0")"
 R="$PWD/prueba"; P=/media/aemon77/dockerjuegos/Partituras
 mkdir -p "$R/models" "$R/data"
-ln -sfn "$PWD/models/whisper" "$R/models/whisper"
+ln -sfn "$P/PartituraLibre-rust/models/whisper" "$R/models/whisper"
 ln -sfn "$P/PartituraLibre/models/separacion" "$R/models/separacion"
 ln -sfn "$P/PartituraLibre-mejoras/models/canto" "$R/models/canto"
 ln -sfn "$P/PartituraLibre-mejoras/runtime" "$R/runtime"

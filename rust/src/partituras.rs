@@ -454,27 +454,38 @@ pub fn clave_adecuada(notas: &[Nota], voz: bool) -> &'static str {
     if notas.is_empty() {
         return "sol";
     }
-    let coste = |clave: &str| {
-        let mut total = 0.0;
-        for n in notas {
-            let pos = posicion(n[2] as i64, clave, 0).0;
-            // líneas adicionales
-            let lineas = if pos <= -2 { (-pos).div_euclid(2) } else if pos >= 10 { (pos - 8).div_euclid(2) } else { 0 };
-            // una sola es normal
-            total += ((lineas - 1).max(0) as f64 + 0.2 * lineas.min(1) as f64) * (n[1] - n[0]).max(0.05);
-        }
-        total
-    };
     let preferencia = |c: &str| match c {
         "sol" => 0.0,
         "sol8" | "fa" => 0.02,
         "do3" => 0.15,
         _ => 0.2,
     };
-    let duracion: f64 = notas.iter().fold(0.0, |s, n| s + (n[1] - n[0]).max(0.05));
     let candidatas: &[&'static str] = if voz { &["sol", "sol8"] } else { &["sol", "fa", "do3", "do4"] };
-    let valor = |c: &str| coste(c) / duracion + preferencia(c);
+    let valor = |c: &str| coste_clave(notas, c) + preferencia(c);
     candidatas.iter().copied().reduce(|m, c| if valor(c) < valor(m) { c } else { m }).unwrap()
+}
+
+/// Líneas adicionales de más (una sola es normal) por segundo de nota si todo se escribe en `clave`.
+pub fn coste_clave(notas: &[Nota], clave: &str) -> f64 {
+    let (mut total, mut duracion) = (0.0, 0.0);
+    for n in notas {
+        let d = (n[1] - n[0]).max(0.05);
+        let pos = posicion(n[2] as i64, clave, 0).0;
+        let lineas = if pos <= -2 { (-pos).div_euclid(2) } else if pos >= 10 { (pos - 8).div_euclid(2) } else { 0 };
+        total += ((lineas - 1).max(0) as f64 + 0.2 * lineas.min(1) as f64) * d;
+        duracion += d;
+    }
+    if duracion > 0.0 { total / duracion } else { 0.0 }
+}
+
+/// Si las notas necesitan dos pentagramas (Sol y Fa, como el piano) porque ni en Sol ni en Fa caben sin
+/// muchas líneas adicionales. Un instrumento solo (flauta, violín, chelo, guitarra grave) cabe en una.
+/// Las claves de Do no cuentan: un piano de registro medio «cabe» en Do en 3.ª y nadie lo escribe así.
+pub fn necesita_dos_claves(notas: &[Nota]) -> bool {
+    // ponytail: umbral medido con el minueto de Bach (0,56 a dos manos; 0,03 y 0,00 cada mano) y escalas
+    // de una línea (0,02); subirlo si un instrumento solo de registro amplio sale en dos claves.
+    const UMBRAL: f64 = 0.3;
+    !notas.is_empty() && ["sol", "fa"].iter().all(|c| coste_clave(notas, c) > UMBRAL)
 }
 
 const LETRA_DE: [i64; 7] = [0, 2, 4, 5, 7, 9, 11]; // Do Re Mi Fa Sol La Si

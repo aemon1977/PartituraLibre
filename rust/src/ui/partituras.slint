@@ -435,7 +435,7 @@ export component PaginaPartituras inherits Rectangle {
                         Rectangle { horizontal-stretch: 1; }
                         Boton { texto: "Escuchar audio"; activo: PartiturasEstado.oir-audio-activo; pulsado => { PartiturasEstado.escuchar-audio(); } }
                     }
-                    Casilla { texto: "Canción: melodía de la voz cantada con su letra"; marcada <=> PartiturasEstado.con-letra; cambiada(si) => { PartiturasEstado.con-letra-cambiado(si); } }
+                    Casilla { texto: "Si se canta: melodía de la voz con su letra (se decide solo)"; marcada <=> PartiturasEstado.con-letra; cambiada(si) => { PartiturasEstado.con-letra-cambiado(si); } }
                     if PartiturasEstado.con-letra: HorizontalLayout {
                         spacing: 8px;
                         Etiqueta { text: "Letra con"; clase: ClaseEtiqueta.tenue; ajustar: false; vertical-alignment: center; }

@@ -472,7 +472,7 @@ impl ControlPartituras {
             panel_der: get("panel_notas").as_bool().unwrap_or(false), pent: Pentagrama::new(), desp: 0.0, zona: (0.0, 0.0, 1.0), nombre: String::new(),
             destino: get("carpeta_proyectos").as_str().unwrap_or("").to_string(), en_vivo: true,
             e_toma: "Ninguna toma abierta. Graba, importa un audio o abre un proyecto.".into(), toques: vec![], pulso_texto: "Marcar pulso".into(),
-            con_letra: get("con_letra").as_bool().unwrap_or(true), con_instrumental: get("instrumental").as_bool().unwrap_or(true),
+            con_letra: get("buscar_voz").as_bool().unwrap_or(true), con_instrumental: get("instrumental").as_bool().unwrap_or(true),
             modelo_letra: get("modelo_canto").as_str().filter(|s| !s.is_empty()).map(String::from),
             tarea: None, parando: false, t0: 0.0, base_barra: 0.0, barra: 0.0, estado: String::new(), clase_estado: 0, resultado: None,
             sin_letra: String::new(), hasta: None, pendiente: None, auto: false, vivo: None, ultima: Default::default(), grababa: false, hubo_vivo: false,
@@ -978,7 +978,7 @@ impl ControlPartituras {
     pub fn poner_nombre(&self, t: &str) { tomar(&self.e).nombre = t.to_string(); }
     pub fn poner_en_vivo(&self, si: bool) { self.editar(|e| e.en_vivo = si) }
     pub fn poner_tempo(&self, v: i32) { self.editar(|e| { e.tempo = v.clamp(0, 240); e.dibujar(); }) }
-    pub fn poner_con_letra(&self, si: bool) { Self::guardar_ajuste("con_letra", si.into()); self.editar(|e| e.con_letra = si) }
+    pub fn poner_con_letra(&self, si: bool) { Self::guardar_ajuste("buscar_voz", si.into()); self.editar(|e| e.con_letra = si) }
     pub fn poner_instrumental(&self, si: bool) { Self::guardar_ajuste("instrumental", si.into()); self.editar(|e| e.con_instrumental = si) }
     pub fn elegir_modelo_letra(&self, i: usize) {
         let m = letras::MODELOS.iter().filter(|m| letras::instalado(m.nombre)).nth(i).map(|m| m.nombre.to_string());
@@ -1422,12 +1422,15 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
         self.avisar();
     }
 
-    pub fn transcribir(&self) {
+    pub fn transcribir(&self) { self.transcribir_con(true) }
+
+    /// `buscar_voz` falso: notas de todo el audio aunque la casilla esté marcada (se canceló la descarga del separador).
+    fn transcribir_con(&self, buscar_voz: bool) {
         let (audio, carpeta, nombre, tempo, con_letra, con_letra_ok, instr) = {
             let e = tomar(&self.e);
             let modelo = config::cargar().get("modelo").and_then(Value::as_str).unwrap_or("small").to_string();
             (e.audio(), e.proyecto.clone(), e.proyecto.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
-             e.tempo, e.con_letra, e.con_letra && letras::instalado(&modelo), e.con_instrumental)
+             e.tempo, e.con_letra && buscar_voz, e.con_letra && buscar_voz && letras::instalado(&modelo), e.con_instrumental)
         };
         let (Some(audio), Some(carpeta)) = (audio, carpeta) else { return };
         let mut orden = json!({"cmd": "transcribir", "audio": audio, "acordes_de": audio, "carpeta": carpeta, "nombre": nombre, "bpm": (tempo > 0).then_some(tempo)});
@@ -1436,10 +1439,10 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
             if !separacion::instalado() {
                 let c = self.clone();
                 return self.modal.descargar("Hace falta el separador de voz", &format!("Para escribir la melodía que se CANTA (y no la de los instrumentos) primero hay que aislar la voz.\n\n\
-• Descarga: {} MB, una sola vez, a models/separacion\n• {}\n\nSi es una pieza solo instrumental, cancela y desmarca «Canción»: las notas saldrán de todo el audio.",
+• Descarga: {} MB, una sola vez, a models/separacion\n• {}\n\nSi es una pieza solo instrumental, cancela: las notas saldrán de todo el audio.",
                     separacion::MB, separacion::CREDITO),
                     Arc::new(|p, c| separacion::descargar(Some(&mut |a, b| p(if b > 0 { a as f64 / b as f64 } else { 0.0 })), Some(c)).map(|_| ())),
-                    move |ok| if ok { c.transcribir() });
+                    move |ok| c.transcribir_con(ok));
             }
             let voz = rutas::ruta_unica(&carpeta, "voz aislada", ".wav", &[]);
             let c = self.clone();
@@ -1469,7 +1472,7 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
             }));
         }
         if con_letra {
-            tomar(&self.e).sin_letra = "Sin la voz ni la letra, porque no hay ningún modelo de voz: descarga uno en la sección Letras y pulsa «Detectar notas y crear partitura».".into();
+            tomar(&self.e).sin_letra = "No se ha buscado si se canta porque no hay ningún modelo de voz: notas de todo el audio. Para la melodía cantada con su letra, descarga uno en Ajustes o en Letras y vuelve a pulsar «Detectar notas y crear partitura».".into();
         }
         self.lanzar(orden, "Preparando el análisis…", false);
     }

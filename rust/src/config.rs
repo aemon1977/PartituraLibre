@@ -13,7 +13,7 @@ pub fn archivo() -> std::path::PathBuf { rutas::config().join("ajustes.json") }
 
 pub fn defecto() -> Ajustes {
     let Value::Object(m) = json!({"microfono": "", "modelo": "small", "idioma": "es", "marcas": true,
-        "carpeta_proyectos": "", "musescore": "", "externos": [], "clave": "", "nombres": true, "con_letra": true,
+        "carpeta_proyectos": "", "musescore": "", "externos": [], "clave": "", "nombres": true, "buscar_voz": true,
         "separar": true, "actualizaciones": true, "tonalidad": null, "modelo_canto": "", "actualizar_solo": true,
         "repeticiones": true, "instrumental": true}) else { unreachable!() };
     m
