@@ -1428,9 +1428,9 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
 
     /// `buscar_voz` falso: notas de todo el audio aunque la casilla esté marcada (se canceló la descarga del separador).
     fn transcribir_con(&self, buscar_voz: bool) {
+        let modelo = config::cargar().get("modelo").and_then(Value::as_str).unwrap_or("small").to_string();
         let (audio, carpeta, nombre, tempo, con_letra, con_letra_ok, instr) = {
             let e = tomar(&self.e);
-            let modelo = config::cargar().get("modelo").and_then(Value::as_str).unwrap_or("small").to_string();
             (e.audio(), e.proyecto.clone(), e.proyecto.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
              e.tempo, e.con_letra && buscar_voz, e.con_letra && buscar_voz && letras::instalado(&modelo), e.con_instrumental)
         };
@@ -1472,6 +1472,14 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
                 tomar(&c.e).sin_letra = "No se oye letra cantada: las notas salen de todo el audio, como en una pieza instrumental.".into();
                 c.lanzar(orden2.clone(), "Paso 2 de 2 · Detectando las notas…", true);
             }));
+        }
+        if con_letra && let Some(m) = letras::modelo(&modelo) {
+            let c = self.clone();
+            return self.modal.descargar("Hace falta el modelo de letra", &format!("Para saber si se CANTA y escribir la letra bajo las notas hace falta el modelo Whisper «{}» ({}).\n\n\
+• Descarga: {} MB, una sola vez, de huggingface.co\n• Después funciona sin conexión\n\nSi es una pieza solo instrumental, cancela: las notas saldrán de todo el audio.",
+                m.nombre, m.descripcion, m.mb()),
+                Arc::new(move |p, c| letras::descargar_modelo(m.nombre, Some(p), Some(c)).map(|_| ())),
+                move |ok| c.transcribir_con(ok));
         }
         if con_letra {
             tomar(&self.e).sin_letra = "No se ha buscado si se canta porque no hay ningún modelo de voz: notas de todo el audio. Para la melodía cantada con su letra, descarga uno en Ajustes o en Letras y vuelve a pulsar «Detectar notas y crear partitura».".into();
