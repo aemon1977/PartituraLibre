@@ -329,7 +329,7 @@ fn ajustes_vista_instalado_y_sin_instalar() {
     assert!(v.texto_editor.starts_with("No instalado.") && v.ms_bajar_activo && !v.ms_quitar_activo);
     assert!(v.av_bajar_activo && !v.av_quitar_activo);
     assert!(v.ms_bajar.starts_with("Descargar MuseScore portable ("));
-    assert_eq!(v.version, "2.0.0");
+    assert_eq!(v.version, "2.0.1");
 
     todo_instalado();
     let v = c.ajustes.vista();
@@ -527,10 +527,10 @@ fn ajustes_actualizaciones() {
     assert_eq!(c.ajustes.vista().texto_actualizacion, "");
 
     // la última versión: a mano lo dice; en segundo plano con «solo» baja sin preguntar y propone reiniciar
-    let actual = partitura_libre::actualizar::Info { version: "2.0.0".into(), nueva: false, ..Default::default() };
+    let actual = partitura_libre::actualizar::Info { version: "2.0.1".into(), nueva: false, ..Default::default() };
     let (c, _, _) = controladores(sist.clone(), servicios(Descarga::Bien, Default::default(), Some(actual)), false);
     c.ajustes.buscar_actualizacion(true);
-    assert!(esperar(Duration::from_secs(5), || c.ajustes.vista().texto_actualizacion == "Tienes la última versión (2.0.0)."));
+    assert!(esperar(Duration::from_secs(5), || c.ajustes.vista().texto_actualizacion == "Tienes la última versión (2.0.1)."));
     let (c, _, _) = controladores(sist, servicios(Descarga::Bien, registro, Some(info)), false);
     assert!(c.ajustes.vista().solo);
     c.ajustes.buscar_actualizacion(false);
