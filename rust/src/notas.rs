@@ -141,26 +141,6 @@ pub fn detectar_canto(dec: &Decodificado, ruta: &Path, trozo_s: f64, limite: Opt
 }
 
 /// (notas, trozos) de la línea más aguda de los instrumentos donde nadie canta (ver `partituras::linea_aguda`). Lo
-/// Lo que suena además de la voz: la mezcla menos la voz aislada (mono, a `sr`). `None` si la voz está sola.
-/// Se mide la energía de lo que queda frente a la de la voz.
-pub fn resto_sin_voz(mezcla: &[f32], voz: &[f32]) -> Option<Vec<f32>> {
-    let n = mezcla.len().min(voz.len());
-    let resto: Vec<f32> = (0..n).map(|i| mezcla[i] - voz[i]).collect();
-    let energia = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64;
-    let (e_resto, e_voz) = (energia(&resto), energia(&voz[..n]));
-    // ponytail: umbral fijo. Medido (primer minuto, separador UVR-MDX-NET-Voc_FT): voz sola 0,001 (voz-es.flac) y
-    // 0,006 (jfk.flac); voz y guitarra 2,08. La separación deja algo de voz en el resto: no basta con «distinto de cero».
-    // Bajarlo si un acompañamiento muy suave no se detecta.
-    (e_voz > 0.0 && e_resto / e_voz > UMBRAL_ACOMPANAMIENTO).then_some(resto)
-}
-
-pub const UMBRAL_ACOMPANAMIENTO: f64 = 0.05;
-
-/// Notas del acompañamiento (todo lo que no es la voz), en una sola línea de notas a la vez como suenan.
-pub fn detectar_acompanamiento(resto: &[f32], sr: u32, avance: (f64, f64), ctl: &mut Control) -> R<Vec<Nota>> {
-    Ok(detectar_muestras(resto, sr, TROZO_S, None, None, avance, "Acompañamiento", ctl, &sin_bpm)?.0)
-}
-
 /// demás se silencia antes de analizar la canción, para no escribir la voz dos veces.
 pub fn detectar_instrumental(cancion: &Decodificado, cantadas: &[Nota], hasta: Option<f64>, avance: (f64, f64), ctl: &mut Control)
     -> R<(Vec<Nota>, Vec<[f64; 2]>)> {

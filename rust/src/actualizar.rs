@@ -141,9 +141,12 @@ pub fn deshacer_en(exe: &Path) -> io::Result<bool> {
 }
 
 /// Abre de nuevo el programa (que habrá aplicado la actualización). La app debe cerrarse después.
-pub fn reiniciar() -> io::Result<()> {
+pub fn reiniciar() -> io::Result<()> { abrir(&std::env::current_exe()?) }
+
+/// Abre `exe` aparte. Tras `aplicar`, `current_exe` puede dar el `.anterior` (Linux sigue al archivo renombrado).
+pub fn abrir(exe: &Path) -> io::Result<()> {
     use std::process::{Command, Stdio};
-    let mut c = Command::new(std::env::current_exe()?);
+    let mut c = Command::new(exe);
     c.current_dir(rutas::raiz()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {

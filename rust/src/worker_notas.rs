@@ -205,19 +205,10 @@ fn transcribir(o: &Value, audios: &mut Audios) -> R<Result<Partitura, &'static s
     let mut bpm = if fijo { o["bpm"].as_f64().unwrap_or(0.0) } else { estimado as f64 };
     let mut tramos = vec![];
     let mut letra: Vec<String>;
-    let mut acompanamiento = vec![];
+    let acompanamiento = vec![];
     if melodia { // voz aislada: una sola línea, como se canta, y una sílaba por nota
         (notas, letra) = partituras::letra_cantada(&notas, &palabras(o));
-        // ¿Suena algo más que la voz? Entonces va en su propio pentagrama, debajo de la voz.
-        if !notas.is_empty() && let Some(mezcla) = o["acordes_de"].as_str().filter(|s| !s.is_empty()) {
-            prog(0.84, "Buscando si hay instrumentos además de la voz");
-            let (x, voz) = (audios.mono(mezcla)?, audios.mono(audio)?);
-            if let Some(resto) = notas::resto_sin_voz(&x, &voz) {
-                acompanamiento = notas::detectar_acompanamiento(&resto, analisis::SR, (0.84, 0.87), &mut ctl)?;
-                if let Some(f) = parada.then_some(final_) { acompanamiento.retain(|n| n[0] < f); }
-            }
-        }
-        if !notas.is_empty() && acompanamiento.is_empty() && verdad(o, "instrumental") && verdad(o, "acordes_de") {
+        if !notas.is_empty() && verdad(o, "instrumental") && verdad(o, "acordes_de") {
             let hecho: R<_> = (|| {
                 let cancion = audios.de(texto(o, "acordes_de")?)?;
                 notas::detectar_instrumental(&cancion, &notas, parada.then_some(final_), (0.85, 0.87), &mut ctl)

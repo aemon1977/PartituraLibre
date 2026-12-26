@@ -34,6 +34,13 @@ fn main() -> Result<(), slint::PlatformError> {
         print!("{}", partitura_libre::diagnostico::informe(&partitura_libre::diagnostico::comprobar(false)));
         return Ok(());
     }
+    // Versión que `buscar_actualizacion` dejó descargada: se pone en lugar de este ejecutable y se abre la nueva.
+    let exe = std::env::current_exe().unwrap_or_default();
+    match partitura_libre::actualizar::aplicar() {
+        Ok(v) if !v.is_empty() && partitura_libre::actualizar::abrir(&exe).is_ok() => return Ok(()),
+        Err(e) => eprintln!("No se pudo aplicar la actualización: {e}"),
+        _ => {}
+    }
     let interrumpidas = proyectos::marcar_interrumpidos().unwrap_or(0);
     let ui = Aplicacion::new()?;
     // Wayland/X11: el escritorio busca el icono en partituralibre.desktop (ver probar-rust.sh).
