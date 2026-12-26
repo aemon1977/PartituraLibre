@@ -39,7 +39,7 @@ impl Pentagrama {
     pub(crate) fn alto_sistema(&self, z: f64, piezas: &[Pieza]) -> f64 {
         let (corchete, letras) = Self::de_mas(piezas);
         let si = |c: bool, v: f64| if c { v * z } else { 0.0 };
-        (if self.piano { 28.0 * ESP * z } else { 15.0 * ESP * z })
+        (if self.dos() { (15.0 + self.separacion()) * ESP * z } else { 15.0 * ESP * z })
             + si(self.hay_letra(), 19.0) + si(self.nombres, 30.0) + si(!self.acordes.is_empty(), 22.0)
             + si(!self.notas.is_empty(), 20.0) + 19.0 * z * letras as f64 + si(corchete, 20.0)
     }
@@ -51,9 +51,9 @@ impl Pentagrama {
 
     fn piezas(&mut self) -> Vec<Pieza> {
         let n = self.notas.len();
-        let pentagramas: Vec<Vec<usize>> = (if self.piano { vec![false, true] } else { vec![false] })
+        let pentagramas: Vec<Vec<usize>> = (if self.dos() { vec![false, true] } else { vec![false] })
             .into_iter()
-            .map(|abajo| (0..n).filter(|&i| !self.piano || (self.clave_nota(i) == "fa") == abajo).collect())
+            .map(|abajo| (0..n).filter(|&i| !self.dos() || self.abajo(i) == abajo).collect())
             .collect();
         let ritmos: Vec<Vec<(f64, f64, Vec<usize>)>> = pentagramas
             .iter()

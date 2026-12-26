@@ -466,7 +466,7 @@ pub fn clave_adecuada(notas: &[Nota], voz: bool) -> &'static str {
 }
 
 /// Líneas adicionales de más (una sola es normal) por segundo de nota si todo se escribe en `clave`.
-pub fn coste_clave(notas: &[Nota], clave: &str) -> f64 {
+fn coste_clave(notas: &[Nota], clave: &str) -> f64 {
     let (mut total, mut duracion) = (0.0, 0.0);
     for n in notas {
         let d = (n[1] - n[0]).max(0.05);
@@ -476,16 +476,6 @@ pub fn coste_clave(notas: &[Nota], clave: &str) -> f64 {
         duracion += d;
     }
     if duracion > 0.0 { total / duracion } else { 0.0 }
-}
-
-/// Si las notas necesitan dos pentagramas (Sol y Fa, como el piano) porque ni en Sol ni en Fa caben sin
-/// muchas líneas adicionales. Un instrumento solo (flauta, violín, chelo, guitarra grave) cabe en una.
-/// Las claves de Do no cuentan: un piano de registro medio «cabe» en Do en 3.ª y nadie lo escribe así.
-pub fn necesita_dos_claves(notas: &[Nota]) -> bool {
-    // ponytail: umbral medido con el minueto de Bach (0,56 a dos manos; 0,03 y 0,00 cada mano) y escalas
-    // de una línea (0,02); subirlo si un instrumento solo de registro amplio sale en dos claves.
-    const UMBRAL: f64 = 0.3;
-    !notas.is_empty() && ["sol", "fa"].iter().all(|c| coste_clave(notas, c) > UMBRAL)
 }
 
 const LETRA_DE: [i64; 7] = [0, 2, 4, 5, 7, 9, 11]; // Do Re Mi Fa Sol La Si
@@ -1436,6 +1426,11 @@ pub fn repeticiones_validas(guardadas: Option<&Repeticiones>, tempos: &[Tempo]) 
 }
 
 /// Trozos en los que las notas son de los instrumentos y no de la voz: [[inicio, fin], …]
+/// Notas del instrumento que acompaña a la voz (segundo pentagrama, sin letra). Vacío si se canta sola o no se canta.
+pub fn leer_acompanamiento(ruta: impl AsRef<Path>) -> Resultado<Vec<Nota>> {
+    opcional(&leer_json(ruta.as_ref())?, "acompanamiento")
+}
+
 pub fn leer_instrumental(ruta: impl AsRef<Path>) -> Resultado<Vec<[f64; 2]>> {
     opcional(&leer_json(ruta.as_ref())?, "instrumental")
 }
@@ -1458,6 +1453,7 @@ pub fn guardar_notas(
     piano: bool,
     repeticiones: Option<&[Repeticion]>,
     instrumental: &[[f64; 2]],
+    acompanamiento: &[Nota],
 ) -> Resultado<()> {
     let mut letra = letra.to_vec();
     letra.resize(letra.len().max(notas.len()), String::new());
@@ -1483,6 +1479,11 @@ pub fn guardar_notas(
     if !instrumental.is_empty() {
         let redondeado: Vec<[f64; 2]> = instrumental.iter().map(|[a, b]| [redondear_n(*a, 4), redondear_n(*b, 4)]).collect();
         datos.insert("instrumental".into(), json!(redondeado));
+    }
+    if !acompanamiento.is_empty() {
+        let mut filas: Vec<Value> = acompanamiento.iter().map(|n| json!([redondear_n(n[0], 4), redondear_n(n[1], 4), n[2] as i64, n[3]])).collect();
+        filas.sort_by(|a, b| cmp(a[0].as_f64().unwrap_or(0.0), b[0].as_f64().unwrap_or(0.0)));
+        datos.insert("acompanamiento".into(), Value::Array(filas));
     }
     if let Some(tramos) = repeticiones {
         // [] también se guarda: ya se buscaron y no hay

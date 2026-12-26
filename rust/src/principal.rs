@@ -17,6 +17,17 @@ use slint::ComponentHandle;
 fn main() -> Result<(), slint::PlatformError> {
     // Sin medidor de MangoHud aunque la sesión lo active para todo (antes de crear hilos o la ventana).
     unsafe { std::env::set_var("DISABLE_MANGOHUD", "1") };
+    // `PartituraLibre --motor notas|voz|separar …`: hace el trabajo de los motores (ver `rutas::motor`).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--motor") {
+        let resto = args.get(2..).unwrap_or_default();
+        std::process::exit(match args.get(1).map(String::as_str) {
+            Some("notas") => partitura_libre::worker_notas::principal(resto),
+            Some("voz") => partitura_libre::voz::principal(resto),
+            Some("separar") => partitura_libre::separacion::proceso(resto),
+            _ => { eprintln!("uso: PartituraLibre --motor notas|voz|separar …"); 2 }
+        });
+    }
     let _ = rutas::crear_carpetas();
     if std::env::args().any(|a| a == "--diagnostico") {
         // Como `iniciar-linux.sh --diagnostico` de Python: informe por la salida, sin ventana.

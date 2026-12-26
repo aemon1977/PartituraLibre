@@ -30,6 +30,7 @@ fn montar(caso: &str) -> Pentagrama {
         notas, bpm, clave: clave.into(), nombres: true, letra: partituras::leer_letra(&ruta).unwrap(), titulo: titulo.into(), armadura,
         acordes: partituras::leer_acordes(&ruta).unwrap(), tempos, piano: partituras::leer_piano(&ruta).unwrap(),
         repeticiones: reps as Vec<Repeticion>, instrumental: partituras::leer_instrumental(&ruta).unwrap(),
+        acompanamiento: vec![],
     });
     p
 }

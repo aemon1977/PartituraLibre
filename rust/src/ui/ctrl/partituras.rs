@@ -51,12 +51,9 @@ pub type Motor = Arc<dyn Fn(&str, Vec<String>, AlEvento, AlTerminar) -> std::io:
 /// Los binarios hermanos del ejecutable (`notas`, `voz`).
 pub fn motor_real() -> Motor {
     Arc::new(|que, args, ev, fin| {
-        let exe = std::env::current_exe()?;
-        let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-        let nombre = format!("{que}{}", if cfg!(windows) { ".exe" } else { "" });
-        // `cargo test` deja los binarios un nivel más arriba (target/release/deps/…)
-        let programa = [dir.join(&nombre), dir.join("..").join(&nombre)].into_iter().find(|p| p.is_file()).unwrap_or_else(|| dir.join(&nombre));
-        Tarea::lanzar(&programa, &args, None, Some(ev), Some(fin))
+        let (programa, mut todos) = rutas::motor(que);
+        todos.extend(args);
+        Tarea::lanzar(&programa, &todos, None, Some(ev), Some(fin))
     })
 }
 
@@ -96,6 +93,8 @@ struct Estado {
     tempos: Vec<Tempo>,
     repeticiones: Option<Repeticiones>,
     instrumental: Vec<[f64; 2]>,
+    /// Instrumento que acompaña a la voz: segundo pentagrama, solo para ver (no se edita).
+    acompanamiento: Vec<Nota>,
     piano: bool,
     bpm: f64,
     tempo: i32,
@@ -314,6 +313,7 @@ impl Estado {
         self.pent.poner(Entrada {
             notas: self.notas.clone(), bpm: self.bpm_ef(), clave: self.clave.clone(), nombres: self.nombres, letra: self.letra.clone(), titulo,
             armadura: self.tonalidad, acordes: self.acordes.clone(), tempos, piano: self.piano, repeticiones: reps, instrumental: self.instrumental.clone(),
+            acompanamiento: self.acompanamiento.clone(),
         });
         self.pent.sel = self.sel;
         self.ver_nota();
@@ -396,6 +396,7 @@ impl Estado {
         self.piano = partituras::leer_piano(&ruta).unwrap_or(false);
         self.repeticiones = partituras::leer_repeticiones(&ruta).unwrap_or(None);
         self.instrumental = partituras::leer_instrumental(&ruta).unwrap_or_default();
+        self.acompanamiento = partituras::leer_acompanamiento(&ruta).unwrap_or_default();
         self.poner_notas(notas, bpm, -1);
     }
 
@@ -436,6 +437,7 @@ impl Estado {
             self.piano = false;
             self.repeticiones = None;
             self.instrumental.clear();
+            self.acompanamiento.clear();
             if d.get("audio").and_then(Value::as_str).is_none_or(str::is_empty) { self.version = Some(Version::new()); } // partitura escrita a mano
             self.poner_notas(vec![], 120.0, -1);
         }
@@ -466,7 +468,7 @@ impl ControlPartituras {
         let clave = get("clave").as_str().filter(|c| claves.contains(c)).unwrap_or("").to_string();
         let e = Arc::new(Mutex::new(Estado {
             proyecto: None, version: None, hist: vec![], rehechos: vec![], fig_nueva: "negra", puntillo: false, insertar: false, espera: 0.0,
-            notas: vec![], letra: vec![], acordes: vec![], tempos: vec![], repeticiones: None, instrumental: vec![], piano: false, bpm: 120.0,
+            notas: vec![], letra: vec![], acordes: vec![], tempos: vec![], repeticiones: None, instrumental: vec![], acompanamiento: vec![], piano: false, bpm: 120.0,
             tempo: 0, sel: -1, cambios: false, clave, tonalidad: get("tonalidad").as_i64().map(|q| q as i32), nombres: get("nombres").as_bool().unwrap_or(true),
             plegar: get("repeticiones").as_bool().unwrap_or(true), zoom: get("zoom").as_i64().unwrap_or(100) as i32, panel_izq: true,
             panel_der: get("panel_notas").as_bool().unwrap_or(false), pent: Pentagrama::new(), desp: 0.0, zona: (0.0, 0.0, 1.0), nombre: String::new(),
@@ -1339,7 +1341,7 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
                 e.proyecto = None;
                 e.version = None;
                 e.ultima.clear();
-                e.letra.clear(); e.acordes.clear(); e.tempos.clear(); e.repeticiones = None; e.instrumental.clear();
+                e.letra.clear(); e.acordes.clear(); e.tempos.clear(); e.repeticiones = None; e.instrumental.clear(); e.acompanamiento.clear();
                 e.poner_notas(vec![], 120.0, -1);
                 e.e_toma = "Grabando una toma nueva…".into();
                 let m = if vivo { "Preparando el borrador en vivo: las primeras notas tardan unos segundos." } else { "" };
@@ -1601,7 +1603,7 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
             let edicion = rutas::temp().join("edicion.notas.json");
             let tempos = e.tempos();
             let reps = partituras::repeticiones_validas(e.repeticiones.as_ref(), &tempos);
-            let _ = partituras::guardar_notas(&edicion, e.bpm_ef(), &e.notas, &e.letra, &e.acordes, &tempos, e.piano, reps.as_deref(), &e.instrumental);
+            let _ = partituras::guardar_notas(&edicion, e.bpm_ef(), &e.notas, &e.letra, &e.acordes, &tempos, e.piano, reps.as_deref(), &e.instrumental, &e.acompanamiento);
             let mut voces: Vec<PathBuf> = std::fs::read_dir(&proyecto).map(|d| d.flatten().map(|x| x.path()).filter(|p| {
                 p.file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.starts_with("voz aislada") && n.ends_with(".wav") })
             }).collect()).unwrap_or_default();
@@ -1634,7 +1636,7 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
             let Some(a) = e.audio() else { return };
             let _ = std::fs::create_dir_all(rutas::temp());
             let edicion = rutas::temp().join("edicion.notas.json");
-            let _ = partituras::guardar_notas(&edicion, e.bpm, &e.notas, &[], &[], &[], false, None, &[]);
+            let _ = partituras::guardar_notas(&edicion, e.bpm, &e.notas, &[], &[], &[], false, None, &[], &[]);
             json!({"cmd": "instrumental", "cancion": a, "notas": edicion})
         };
         self.lanzar(orden, "Buscando los instrumentos donde nadie canta…", false);

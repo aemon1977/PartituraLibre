@@ -106,6 +106,8 @@ impl Pentagrama {
         let titulo = if self.titulo.is_empty() { "Partitura sin título" } else { &self.titulo };
         let sub = if self.piano {
             format!("Piano · clave de Sol y Fa  ·  {}", self.tonalidad)
+        } else if self.abajo_desde.is_some() {
+            format!("Voz y acompañamiento  ·  {}", self.tonalidad)
         } else if self.notas.is_empty() {
             partituras::datos_clave(&self.clave).0.to_string()
         } else {
@@ -151,7 +153,7 @@ impl Pentagrama {
 
     pub(crate) fn cursor_prims_en(&self, l: Lugar) -> Vec<Prim> {
         let (z, e, base) = (self.zoom, ESP * self.zoom, self.base(l.sistema));
-        vec![linea(l.x, base - 11.0 * e / 2.0 - 8.0 * e / 2.0, l.x, base + if self.piano { 16.0 } else { 3.0 } * e, (2.4 * z).max(2.0), SONANDO)]
+        vec![linea(l.x, base - 11.0 * e / 2.0 - 8.0 * e / 2.0, l.x, base + if self.dos() { self.separacion() + 3.0 } else { 3.0 } * e, (2.4 * z).max(2.0), SONANDO)]
     }
 
     /// Primitivas del sistema global `s`. `pantalla`: nota elegida y sonando en color, cursor de introducción.
@@ -177,11 +179,17 @@ impl Pentagrama {
         let y = |pos: f64| base - pos * e / 2.0;
         let ultimo = s == total - 1;
         let fin = if !ultimo || piezas.is_empty() { der } else { der.min(piezas[piezas.len() - 1].x + piezas[piezas.len() - 1].ancho) };
-        let claves: Vec<(&str, f64)> = if self.piano { vec![("sol", base), ("fa", base + 13.0 * e)] } else { vec![(self.clave.as_str(), base)] };
-        if self.piano {
-            v.push(linea(izq - 8.0 * z, base - 8.0 * e, izq - 8.0 * z, base + 13.0 * e, grosor, TINTA));
+        let sep = self.separacion() * e;
+        let claves: Vec<(&str, f64)> = if self.dos() {
+            let (arriba, abajo) = self.claves_dos();
+            vec![(arriba, base), (abajo, base + sep)]
+        } else {
+            vec![(self.clave.as_str(), base)]
+        };
+        if self.dos() {
+            v.push(linea(izq - 8.0 * z, base - 8.0 * e, izq - 8.0 * z, base + sep, grosor, TINTA));
             v.push(linea(izq - 8.0 * z, base - 8.0 * e, izq, base - 8.0 * e, grosor, TINTA));
-            v.push(linea(izq - 8.0 * z, base + 13.0 * e, izq, base + 13.0 * e, grosor, TINTA));
+            v.push(linea(izq - 8.0 * z, base + sep, izq, base + sep, grosor, TINTA));
         }
         for &(clave, bs) in &claves {
             let ys = |pos: f64| bs - pos * e / 2.0;
@@ -215,10 +223,15 @@ impl Pentagrama {
         }
         let graves: Vec<i64> = piezas
             .iter()
-            .filter(|p| p.silencio.is_none())
+            .filter(|p| p.silencio.is_none() && !(self.abajo_desde.is_some() && p.abajo))
             .flat_map(|p| p.col.iter().map(|&i| partituras::posicion(self.notas[i][2] as i64, self.clave_nota(i), self.armadura).0))
             .collect();
-        let texto_y = if self.piano { 14.5 * e } else { (graves.iter().map(|&q| 0.5 - (q.max(-10)) as f64 / 2.0).fold(1.4, f64::max) + 1.0) * e };
+        let texto_y = if self.piano {
+            14.5 * e
+        } else {
+            let y = (graves.iter().map(|&q| 0.5 - (q.max(-10)) as f64 / 2.0).fold(1.4, f64::max) + 1.0) * e;
+            if self.abajo_desde.is_some() { y.min(6.5 * e) } else { y } // que no pise el pentagrama del acompañamiento
+        };
         let acorde_y = 10.5f64.min(graves.iter().map(|&q| q.min(17) as f64 / 2.0 + 1.7).fold(6.2, f64::max)) * e;
         let letras = Self::de_mas(piezas).1;
         let mut compas_actual: Option<usize> = None;
@@ -274,7 +287,7 @@ impl Pentagrama {
             }
             if let Some(sil) = p.silencio {
                 let (simbolo, pos) = g_silencio(sil);
-                v.push(texto(x, y(pos as f64) + if p.abajo { 13.0 * e } else { 0.0 }, simbolo, musica.0, musica.1, TINTA));
+                v.push(texto(x, y(pos as f64) + if p.abajo { sep } else { 0.0 }, simbolo, musica.0, musica.1, TINTA));
                 continue;
             }
             let cantado = if p.ligada || self.cantado(col).is_empty() { String::new() } else { p.numero.clone().unwrap_or_default() + &self.cantado(col) };
@@ -286,7 +299,7 @@ impl Pentagrama {
             for (k, &i) in col.iter().enumerate() {
                 let tono = self.notas[i][2] as i64;
                 let clave_nota = self.clave_nota(i);
-                let base_nota = base + if clave_nota == "fa" && self.piano { 13.0 * e } else { 0.0 };
+                let base_nota = base + if self.dos() && self.abajo(i) { sep } else { 0.0 };
                 let yn = |pos: i64| base_nota - pos as f64 * e / 2.0;
                 let pos = partituras::posicion(tono, clave_nota, self.armadura).0.clamp(-10, 17);
                 let (letra_n, alt, octava) = partituras::deletrear(tono, self.armadura);
@@ -342,7 +355,7 @@ impl Pentagrama {
                     }
                 }
                 let k = k + p.fila;
-                if self.nombres && k < 2 && !p.ligada {
+                if self.nombres && k < 2 && !p.ligada && !(self.abajo_desde.is_some() && p.abajo) {
                     let c = if i as i64 == sel { color } else { NOMBRE };
                     let yb = base + texto_y + if hay_letra { 19.0 * z } else { 0.0 } + 19.0 * z * letras as f64 + 14.0 * z * k as f64;
                     v.push(caja(x - 20.0 * z, yb, ancho + 40.0 * z, 16.0 * z, CENTRO, &partituras::solfeo(tono, self.armadura), f_nombre.0, f_nombre.1, c));

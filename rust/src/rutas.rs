@@ -163,3 +163,17 @@ pub fn uv_entorno() -> HashMap<String, String> {
     }
     e
 }
+
+/// Cómo lanzar un motor (`notas`, `voz` o `separar`): el propio PartituraLibre con `--motor <motor>`, para que una
+/// actualización, que solo cambia ese ejecutable, los cambie todos. Fuera de él (las pruebas), el binario hermano.
+pub fn motor(que: &str) -> (PathBuf, Vec<String>) {
+    let exe = std::env::current_exe().unwrap_or_default();
+    if exe.file_stem().is_some_and(|s| s == "PartituraLibre") {
+        return (exe, vec!["--motor".into(), que.into()]);
+    }
+    let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    let nombre = format!("{que}{}", std::env::consts::EXE_SUFFIX);
+    // `cargo test` deja los binarios un nivel más arriba (target/release/deps/…)
+    let programa = [dir.join(&nombre), dir.join("..").join(&nombre)].into_iter().find(|p| p.is_file()).unwrap_or_else(|| dir.join(&nombre));
+    (programa, vec![])
+}

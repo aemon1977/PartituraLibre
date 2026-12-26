@@ -196,11 +196,11 @@ fn idioma_de(ctx: &WhisperContext, muestras: &[f32]) -> Result<(String, f64), Fa
 /// La separación va en su propio proceso, antes de cargar el reconocedor: los dos juntos no caben holgados en un
 /// equipo con poca memoria, y al acabar el proceso el sistema recupera toda la suya.
 fn separar_aparte(audio: &str, destino: &Path, id: &Value) -> Result<(), Fallo> {
-    let exe = std::env::current_exe().map_err(mal)?.with_file_name(format!("separar{}", std::env::consts::EXE_SUFFIX));
+    let (exe, previos) = rutas::motor("separar");
     if !exe.is_file() {
         return Err(Fallo::Error(format!("no está el separador de voz ({})", exe.display())));
     }
-    let mut hijo = Command::new(exe).arg(audio).arg(destino).arg(std::process::id().to_string())
+    let mut hijo = Command::new(exe).args(previos).arg(audio).arg(destino).arg(std::process::id().to_string())
         .stdin(Stdio::null()).stdout(Stdio::piped()).spawn().map_err(mal)?;
     let mut fallo = String::new();
     for linea in std::io::BufReader::new(hijo.stdout.take().unwrap()).lines().map_while(Result::ok) {
@@ -243,7 +243,7 @@ fn atender(ctx: &mut Option<WhisperContext>, modelo: &Path, o: &Value, aj: &Ajus
     let desfase = o["desfase"].as_f64().unwrap_or(0.0);
     let palabras = o["palabras"].as_bool().unwrap_or(false);
     let mut audio_ruta = o["audio"].as_str().ok_or_else(|| mal("falta «audio»"))?.to_string();
-    if o["separar"].as_bool().unwrap_or(false) && std::env::current_exe().is_ok_and(|e| e.with_file_name(format!("separar{}", std::env::consts::EXE_SUFFIX)).is_file()) {
+    if o["separar"].as_bool().unwrap_or(false) && rutas::motor("separar").0.is_file() {
         emitir("progreso", json!({"id": o["id"], "v": 0.0, "msg": "Separando la voz de la música…"}));
         std::fs::create_dir_all(rutas::temp()).map_err(mal)?;
         let guardar = o["guardar_voz"].as_str().filter(|g| !g.is_empty());

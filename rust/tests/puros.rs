@@ -176,6 +176,7 @@ fn casos_partituras(fn_: &str, c: &Llamada, tmp: &Path) -> Salida {
                 c.o(5, "piano").unwrap_or(false),
                 repeticiones.as_deref(),
                 &c.o::<Vec<[f64; 2]>>(7, "instrumental").unwrap_or_default(),
+                &[],
             )
             .unwrap();
             // El texto no puede ser idéntico al de Python (sin espacios tras «,» y «:», y bpm 100.0 en vez de 100): lo que

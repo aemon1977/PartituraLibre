@@ -104,6 +104,7 @@ struct Escritura<'a> {
     sobre: Option<&'a str>,
     repeticiones: Option<&'a [Repeticion]>,
     instrumental: &'a [[f64; 2]],
+    acompanamiento: &'a [Nota],
 }
 
 /// Escribe nombre.notas.json, nombre.mid y nombre.musicxml sin pisar nada; con `sobre` (nombre base de una versión que ya
@@ -121,13 +122,13 @@ fn escribir(notas: &[Nota], bpm: f64, e: &Escritura) -> R<Value> {
 
     let cantadas = partituras::cantadas(notas, e.instrumental);
     let armadura = e.armadura.unwrap_or_else(|| partituras::tonalidad(&cantadas).0);
-    partituras::guardar_notas(&p_notas, bpm, notas, e.letra, e.acordes, &tempos, e.piano, e.repeticiones, e.instrumental)
+    partituras::guardar_notas(&p_notas, bpm, notas, e.letra, e.acordes, &tempos, e.piano, e.repeticiones, e.instrumental, e.acompanamiento)
         .map_err(|e| e.to_string())?;
-    salidas::escribir_midi(&p_mid, bpm, notas)?;
+    salidas::escribir_midi(&p_mid, bpm, &[notas, e.acompanamiento].concat())?;
     prog(0.93, "Creando MusicXML");
     salidas::escribir_musicxml(&p_xml, &Entrada {
         notas, bpm, titulo: e.titulo, clave: e.clave, nombres: e.nombres, letra: e.letra, armadura: Some(armadura), acordes: e.acordes,
-        tempos: &tempos, piano: e.piano, instrumental: e.instrumental,
+        tempos: &tempos, piano: e.piano, instrumental: e.instrumental, acompanamiento: e.acompanamiento,
     })?;
     for (p, f) in [(&p_notas, &f_notas), (&p_mid, &f_mid), (&p_xml, &f_xml)] {
         tareas::reemplazar(p, f)?;
@@ -180,6 +181,7 @@ struct Partitura {
     acordes: Vec<Acorde>,
     tempos: Vec<Tempo>,
     instrumental: Vec<[f64; 2]>,
+    acompanamiento: Vec<Nota>,
     parada_en: Option<f64>,
     ia: Option<&'static str>,
 }
@@ -203,9 +205,19 @@ fn transcribir(o: &Value, audios: &mut Audios) -> R<Result<Partitura, &'static s
     let mut bpm = if fijo { o["bpm"].as_f64().unwrap_or(0.0) } else { estimado as f64 };
     let mut tramos = vec![];
     let mut letra: Vec<String>;
+    let mut acompanamiento = vec![];
     if melodia { // voz aislada: una sola línea, como se canta, y una sílaba por nota
         (notas, letra) = partituras::letra_cantada(&notas, &palabras(o));
-        if !notas.is_empty() && verdad(o, "instrumental") && verdad(o, "acordes_de") {
+        // ¿Suena algo más que la voz? Entonces va en su propio pentagrama, debajo de la voz.
+        if !notas.is_empty() && let Some(mezcla) = o["acordes_de"].as_str().filter(|s| !s.is_empty()) {
+            prog(0.84, "Buscando si hay instrumentos además de la voz");
+            let (x, voz) = (audios.mono(mezcla)?, audios.mono(audio)?);
+            if let Some(resto) = notas::resto_sin_voz(&x, &voz) {
+                acompanamiento = notas::detectar_acompanamiento(&resto, analisis::SR, (0.84, 0.87), &mut ctl)?;
+                if let Some(f) = parada.then_some(final_) { acompanamiento.retain(|n| n[0] < f); }
+            }
+        }
+        if !notas.is_empty() && acompanamiento.is_empty() && verdad(o, "instrumental") && verdad(o, "acordes_de") {
             let hecho: R<_> = (|| {
                 let cancion = audios.de(texto(o, "acordes_de")?)?;
                 notas::detectar_instrumental(&cancion, &notas, parada.then_some(final_), (0.85, 0.87), &mut ctl)
@@ -250,7 +262,7 @@ fn transcribir(o: &Value, audios: &mut Audios) -> R<Result<Partitura, &'static s
         return Ok(Err("No se detectó ninguna nota. Comprueba que el audio tiene una melodía audible; la grabación original se conserva."));
     }
     Ok(Ok(Partitura {
-        piano: !melodia && partituras::necesita_dos_claves(&notas), notas, bpm, letra, acordes, tempos, instrumental: tramos,
+        piano: false, notas, bpm, letra, acordes, tempos, instrumental: tramos, acompanamiento,
         parada_en: parada.then_some(final_), ia: Some(ia),
     }))
 }
@@ -263,7 +275,8 @@ fn regenerar(o: &Value) -> R<Partitura> {
     Ok(Partitura {
         notas, bpm, letra: partituras::leer_letra(ruta).map_err(e)?, piano: partituras::leer_piano(ruta).map_err(e)?,
         acordes: partituras::leer_acordes(ruta).map_err(e)?, tempos: partituras::leer_tempos(ruta).map_err(e)?,
-        instrumental: partituras::leer_instrumental(ruta).map_err(e)?, parada_en: None, ia: None,
+        instrumental: partituras::leer_instrumental(ruta).map_err(e)?, acompanamiento: partituras::leer_acompanamiento(ruta).map_err(e)?,
+        parada_en: None, ia: None,
     })
 }
 
@@ -293,7 +306,7 @@ fn trabajar(o: &Value) -> R<i32> {
                 return Ok(1);
             }
             Partitura { notas: i.notas, bpm: i.bpm as f64, letra: i.letra, piano: i.piano, acordes: vec![], tempos: vec![],
-                        instrumental: vec![], parada_en: None, ia: None }
+                        instrumental: vec![], acompanamiento: vec![], parada_en: None, ia: None }
         }
         _ => regenerar(o)?,
     };
@@ -319,7 +332,7 @@ fn trabajar(o: &Value) -> R<i32> {
         carpeta: texto(o, "carpeta")?, nombre, titulo: o["titulo"].as_str().unwrap_or(nombre), clave: o["clave"].as_str().unwrap_or(""),
         nombres: verdad(o, "nombres"), letra: &p.letra, armadura: o["armadura"].as_i64().map(|a| a as i32), acordes: &p.acordes,
         tempos: &p.tempos, piano: p.piano, sobre: if cmd == "regenerar" { o["sobre"].as_str().filter(|s| !s.is_empty()) } else { None },
-        repeticiones: repeticiones.as_deref(), instrumental: &p.instrumental,
+        repeticiones: repeticiones.as_deref(), instrumental: &p.instrumental, acompanamiento: &p.acompanamiento,
     })?;
     let m: &mut Map<String, Value> = fin.as_object_mut().expect("objeto");
     if let Some(f) = p.parada_en {

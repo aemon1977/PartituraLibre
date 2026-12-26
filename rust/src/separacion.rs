@@ -133,3 +133,32 @@ pub fn voz_a_wav_con(modelo: &Path, entrada: &Path, destino: &Path, progreso: Op
     w.cerrar()?;
     Ok(destino.to_path_buf())
 }
+
+/// Proceso separador: `separar <audio> <destino.wav> <pid del proceso que lo lanza>`. Termina solo si ese proceso
+/// pide parar (archivo `temp/parar-<pid>`) o deja de existir: así nunca queda trabajando huérfano.
+pub fn proceso(a: &[String]) -> i32 {
+    use serde_json::{Map, json};
+    let emitir = |t: &str, datos: serde_json::Value| {
+        let m: Map<_, _> = datos.as_object().cloned().unwrap_or_default();
+        let _ = crate::tareas::emitir(t, m);
+    };
+    let Some(padre) = a.get(2).and_then(|p| p.parse::<u32>().ok()) else {
+        eprintln!("uso: separar <audio> <destino.wav> <pid del padre>");
+        return 2;
+    };
+    std::thread::spawn(move || { // cada medio segundo, sin esperar en ninguna tubería
+        while !(crate::tareas::parada_pedida(Some(padre)) || !crate::tareas::vivo(padre)) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        std::process::exit(1);
+    });
+    let mut progreso = |f: f64| emitir("progreso", json!({"v": crate::compat::redondear_n(f, 3)}));
+    match voz_a_wav(Path::new(&a[0]), Path::new(&a[1]), Some(&mut progreso)) {
+        Ok(_) => { emitir("fin", json!({})); 0 }
+        Err(e) => {
+            eprintln!("{e}");
+            emitir("error", json!({"msg": e.to_string()}));
+            1
+        }
+    }
+}

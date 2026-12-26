@@ -89,13 +89,14 @@ pub struct Entrada {
     pub piano: bool,
     pub repeticiones: Vec<Repeticion>,
     pub instrumental: Vec<[f64; 2]>,
+    pub acompanamiento: Vec<Nota>,
 }
 
 impl Default for Entrada {
     fn default() -> Self {
         Entrada {
             notas: vec![], bpm: 120.0, clave: String::new(), nombres: true, letra: vec![], titulo: String::new(), armadura: None,
-            acordes: vec![], tempos: vec![], piano: false, repeticiones: vec![], instrumental: vec![],
+            acordes: vec![], tempos: vec![], piano: false, repeticiones: vec![], instrumental: vec![], acompanamiento: vec![],
         }
     }
 }
@@ -121,6 +122,9 @@ pub struct Pentagrama {
     pub zoom: f64,
     pub insertar: bool,
     pub piano: bool,
+    /// Con acompañamiento: desde esta nota (las del final de `notas`) va todo al pentagrama de abajo, solo para ver.
+    pub abajo_desde: Option<usize>,
+    pub clave_abajo: String,
     /// Cada sistema: sus piezas ya colocadas.
     pub sistemas: Vec<Vec<Pieza>>,
     /// Por página: y (unidades de hoja) de la línea inferior de cada sistema; el primero es el índice global.
@@ -134,7 +138,7 @@ impl Default for Pentagrama {
         Pentagrama {
             notas: vec![], sel: -1, bpm: 120.0, clave: "sol".into(), nombres: true, letra: vec![], acordes: vec![],
             tempos: partituras::tempos_de(120.0, &[]), instrumental: vec![], repeticiones: vec![], plegar: true, armadura: 0,
-            tonalidad: "Do mayor".into(), sonando: -1, cursor: None, titulo: String::new(), zoom: 1.0, insertar: false, piano: false,
+            tonalidad: "Do mayor".into(), sonando: -1, cursor: None, titulo: String::new(), zoom: 1.0, insertar: false, piano: false, abajo_desde: None, clave_abajo: "fa".into(),
             sistemas: vec![], paginas: vec![], doble: HashMap::new(), signos: HashMap::new(),
         }
     }
@@ -157,11 +161,14 @@ impl Pentagrama {
         let cantadas = partituras::cantadas(&e.notas, &self.instrumental);
         self.clave = if e.clave.is_empty() { partituras::clave_adecuada(&cantadas, any_letra).to_string() } else { e.clave };
         self.titulo = e.titulo;
-        self.piano = e.piano && !e.notas.is_empty() && !any_letra;
+        self.piano = e.piano && !e.notas.is_empty() && !any_letra && e.acompanamiento.is_empty();
+        let con_acomp = !e.notas.is_empty() && !e.acompanamiento.is_empty();
+        self.abajo_desde = con_acomp.then_some(e.notas.len());
+        self.clave_abajo = if con_acomp { partituras::clave_adecuada(&e.acompanamiento, false).to_string() } else { "fa".into() };
         let (det_arm, det_nombre) = partituras::tonalidad(&cantadas);
         self.armadura = e.armadura.unwrap_or(det_arm);
         self.tonalidad = if e.armadura.is_none() { det_nombre } else { partituras::nombre_armadura(self.armadura).unwrap_or_default() };
-        self.notas = e.notas;
+        self.notas = if con_acomp { [e.notas, e.acompanamiento].concat() } else { e.notas };
         self.componer();
     }
 
@@ -194,13 +201,40 @@ impl Pentagrama {
         self.letra.iter().any(|l| !l.is_empty())
     }
 
-    /// En piano, las notas bajo Do central se escriben en el pentagrama de la mano izquierda.
+    /// En piano, las notas bajo Do central se escriben en el pentagrama de la mano izquierda; con acompañamiento,
+    /// las del instrumento van abajo con su propia clave.
     pub fn clave_nota(&self, i: usize) -> &str {
-        if self.piano {
+        if self.abajo_desde.is_some() {
+            if self.abajo(i) { &self.clave_abajo } else { &self.clave }
+        } else if self.piano {
             if self.notas[i][2] < 60.0 { "fa" } else { "sol" }
         } else {
             &self.clave
         }
+    }
+
+    /// Dos pentagramas por sistema: piano (Sol y Fa) o voz y acompañamiento.
+    pub fn dos(&self) -> bool {
+        self.piano || self.abajo_desde.is_some()
+    }
+
+    /// Si la nota `i` va en el pentagrama de abajo.
+    pub fn abajo(&self, i: usize) -> bool {
+        match self.abajo_desde {
+            Some(d) => i >= d,
+            None => self.piano && self.notas[i][2] < 60.0,
+        }
+    }
+
+    /// Distancia (en espacios) entre las líneas inferiores de los dos pentagramas. Con acompañamiento queda sitio en
+    /// medio para la letra y los nombres de la voz.
+    pub fn separacion(&self) -> f64 {
+        if self.abajo_desde.is_some() { 20.0 } else { 13.0 }
+    }
+
+    /// (clave de arriba, clave de abajo) con dos pentagramas.
+    pub fn claves_dos(&self) -> (&str, &str) {
+        if self.abajo_desde.is_some() { (&self.clave, &self.clave_abajo) } else { ("sol", "fa") }
     }
 
     pub(crate) fn pagina_de(&self, s: usize) -> usize {

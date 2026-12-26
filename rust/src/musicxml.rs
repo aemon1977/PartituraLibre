@@ -150,6 +150,8 @@ pub struct Entrada<'a> {
     pub tempos: &'a [Tempo],
     pub piano: bool,
     pub instrumental: &'a [[f64; 2]],
+    /// Instrumento que acompaña a la voz: segunda parte, sin letra y con su propia clave. Vacío: una sola parte.
+    pub acompanamiento: &'a [Nota],
 }
 
 /// Duraciones (en semicorcheas, 1 a 16) en que music21 parte una figura: las que caben en una sola (con hasta tres
@@ -202,15 +204,22 @@ impl Entrada<'_> {
     pub fn partitura(&self) -> Partitura {
         let tempos = p::tempos_de(self.bpm, self.tempos);
         let pulsos = |t: f64| p::negras_en(t, &tempos);
-        let notas = self.notas;
+        let n_voz = self.notas.len();
+        let con_acomp = !self.acompanamiento.is_empty();
+        let todas: Vec<Nota> = [self.notas, self.acompanamiento].concat();
+        let notas: &[Nota] = &todas;
         let letra = self.letra;
         // el ritmo escrito de cada nota, en negras
         let mut escritas: Vec<(f64, f64)> = notas.iter().map(|n| (n[0] * self.bpm / 60.0, n[1] * self.bpm / 60.0)).collect();
         let dos_manos = self.piano && self.clave.is_empty() && !letra.iter().any(|l| !l.is_empty());
-        let pentagramas: Vec<Vec<usize>> = (if dos_manos { vec![false, true] } else { vec![false] })
-            .into_iter()
-            .map(|abajo| (0..notas.len()).filter(|&i| !dos_manos || ((notas[i][2] < 60.0) == abajo)).collect())
-            .collect();
+        let pentagramas: Vec<Vec<usize>> = if con_acomp {
+            vec![(0..n_voz).collect(), (n_voz..notas.len()).collect()]
+        } else {
+            (if dos_manos { vec![false, true] } else { vec![false] })
+                .into_iter()
+                .map(|abajo| (0..notas.len()).filter(|&i| !dos_manos || ((notas[i][2] < 60.0) == abajo)).collect())
+                .collect()
+        };
         for indices in &pentagramas {
             let sub: Vec<Nota> = indices.iter().map(|&i| notas[i]).collect();
             for (q0, q1, col) in p::ritmo(&sub, &tempos) {
@@ -219,7 +228,7 @@ impl Entrada<'_> {
                 }
             }
         }
-        let cantadas = p::cantadas(notas, self.instrumental);
+        let cantadas = p::cantadas(self.notas, self.instrumental);
         let clave = if self.clave.is_empty() { p::clave_adecuada(&cantadas, letra.iter().any(|l| !l.is_empty())) } else { self.clave };
         let arm = self.armadura.unwrap_or_else(|| p::tonalidad(&cantadas).0);
         let con_letra = letra.iter().any(|l| !l.is_empty());
@@ -248,8 +257,18 @@ impl Entrada<'_> {
             for e in &mut eventos {
                 e.tonos.sort();
             }
-            let signo = if dos_manos { if idx == 0 { "sol" } else { "fa" } } else { clave };
+            let signo = if con_acomp && idx == 1 {
+                p::clave_adecuada(self.acompanamiento, false)
+            } else if dos_manos && !con_acomp {
+                if idx == 0 { "sol" } else { "fa" }
+            } else {
+                clave
+            };
             partes.push(parte_de(&eventos, signo, arm));
+        }
+        if con_acomp && partes.len() == 2 {
+            partes[0].nombre = "Voz".into();
+            partes[1].nombre = "Acompañamiento".into();
         }
         // la mano que acaba antes, en silencio hasta el final
         let largo = partes.iter().map(|p| p.compases.len()).max().unwrap_or(0);
@@ -294,7 +313,7 @@ impl Entrada<'_> {
                 let texto = if texto.is_empty() { p::indicacion(t.bpm).unwrap_or("").to_string() } else { texto.clone() };
                 poner(q, Elemento::Tempo { offset: 0.0, bpm: redondear(t.bpm), texto }, primera);
             }
-            for (t, rotulo) in p::rotulos(notas, self.instrumental) {
+            for (t, rotulo) in p::rotulos(self.notas, self.instrumental) {
                 poner(redondear(pulsos(t) * 4.0) / 4.0, Elemento::Texto { offset: 0.0, texto: rotulo.to_string() }, primera);
             }
             for (t, raiz, tipo) in self.acordes {
@@ -314,9 +333,12 @@ impl Entrada<'_> {
             }
         }
         // letra y nombres de nota
-        let mut libres: Vec<usize> = (0..letra.len().min(notas.len())).filter(|&i| !letra[i].is_empty()).collect();
+        let mut libres: Vec<usize> = (0..letra.len().min(n_voz)).filter(|&i| !letra[i].is_empty()).collect();
         let mut sigue = false;
-        for parte in &mut partes {
+        for (num_parte, parte) in partes.iter_mut().enumerate() {
+            if num_parte > 0 && con_acomp {
+                libres.clear(); // la letra es de la voz, no del acompañamiento
+            }
             for (k, c) in parte.compases.iter_mut().enumerate() {
                 for e in &mut c.elementos {
                     let Elemento::Nota { offset, tonos, versos, .. } = e else { continue };

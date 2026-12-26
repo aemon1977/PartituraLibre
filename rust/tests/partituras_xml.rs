@@ -154,6 +154,7 @@ fn escribir(notas_json: &std::path::Path, orden: &Value, nombre: &str) -> String
         tempos: &tempos,
         piano,
         instrumental: &instrumental,
+        acompanamiento: &[],
     };
     musicxml::escribir(&e)
 }

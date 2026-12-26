@@ -102,9 +102,12 @@ impl Pentagrama {
         for (k, base) in bases.iter().enumerate() {
             for p in &self.sistemas[primero + k] {
                 for &i in &p.col {
+                    if self.abajo_desde.is_some_and(|d| i >= d) {
+                        continue; // el acompañamiento solo se ve: no se elige ni se edita
+                    }
                     let clave = self.clave_nota(i);
                     let pos = partituras::posicion(self.notas[i][2] as i64, clave, self.armadura).0.clamp(-10, 17) as f64;
-                    let base_nota = base + if clave == "fa" && self.piano { 13.0 * e } else { 0.0 };
+                    let base_nota = base + if self.dos() && self.abajo(i) { self.separacion() * e } else { 0.0 };
                     v.push(([p.x - 6.0 * z, base_nota - pos * e / 2.0 - e, 1.18 * e + 12.0 * z, 2.0 * e], i));
                 }
             }
@@ -124,6 +127,9 @@ impl Pentagrama {
         let k = (0..bases.len()).min_by(|&a, &b| (bases[a] - 2.0 * e - y).abs().partial_cmp(&(bases[b] - 2.0 * e - y).abs()).unwrap())?;
         let mut base = bases[k];
         let redondo = |d: f64| crate::compat::redondear(d / (e / 2.0)) as i64;
+        if self.abajo_desde.is_some() && y > base + 2.5 * e {
+            return None; // debajo de la voz: ahí solo está el acompañamiento, que no se edita
+        }
         if self.piano && y > base + 2.5 * e {
             base += 13.0 * e;
             return Some((primero + k, redondo(base - y), "fa".into()));
