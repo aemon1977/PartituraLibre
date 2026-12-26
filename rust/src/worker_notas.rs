@@ -253,7 +253,7 @@ fn transcribir(o: &Value, audios: &mut Audios) -> R<Result<Partitura, &'static s
         return Ok(Err("No se detectó ninguna nota. Comprueba que el audio tiene una melodía audible; la grabación original se conserva."));
     }
     Ok(Ok(Partitura {
-        piano: !melodia && partituras::necesita_dos_claves(&notas), notas, bpm, letra, acordes, tempos, instrumental: tramos, acompanamiento,
+        piano: !melodia && verdad(o, "piano"), notas, bpm, letra, acordes, tempos, instrumental: tramos, acompanamiento,
         parada_en: parada.then_some(final_), ia: Some(ia),
     }))
 }

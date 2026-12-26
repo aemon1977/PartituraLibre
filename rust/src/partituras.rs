@@ -478,17 +478,6 @@ fn coste_clave(notas: &[Nota], clave: &str) -> f64 {
     if duracion > 0.0 { total / duracion } else { 0.0 }
 }
 
-/// Si las notas sin voz se escriben como piano, en dos pentagramas (Sol y Fa): cuando ni en Sol ni en Fa caben sin
-/// muchas líneas adicionales, que es lo que pasa con las dos manos del piano. Un instrumento de una sola línea
-/// (flauta, violín, chelo) cabe en una. Por el sonido no se distingue un piano de otro instrumento de registro muy
-/// amplio: lo que decide es el registro. Las claves de Do no cuentan: un piano de registro medio «cabe» en Do en 3.ª.
-pub fn necesita_dos_claves(notas: &[Nota]) -> bool {
-    // ponytail: umbral medido con el minueto de Bach (0,56 a dos manos; 0,03 y 0,00 cada mano) y escalas
-    // de una línea (0,02); subirlo si un instrumento solo de registro amplio sale en dos claves.
-    const UMBRAL: f64 = 0.3;
-    !notas.is_empty() && ["sol", "fa"].iter().all(|c| coste_clave(notas, c) > UMBRAL)
-}
-
 const LETRA_DE: [i64; 7] = [0, 2, 4, 5, 7, 9, 11]; // Do Re Mi Fa Sol La Si
 const LETRAS: [&str; 7] = ["Do", "Re", "Mi", "Fa", "Sol", "La", "Si"];
 pub const ORDEN_SOSTENIDOS: [i64; 7] = [3, 0, 4, 1, 5, 2, 6]; // Fa Do Sol Re La Mi Si

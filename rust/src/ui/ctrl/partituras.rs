@@ -102,6 +102,8 @@ struct Estado {
     cambios: bool,
     // vista
     clave: String,
+    /// «Piano (Sol y Fa)» en el selector: la clave sigue automática y la pieza instrumental sale en dos pentagramas.
+    piano_elegido: bool,
     tonalidad: Option<i32>,
     nombres: bool,
     plegar: bool,
@@ -466,8 +468,9 @@ impl ControlPartituras {
         let get = |k: &str| a.get(k).cloned().unwrap_or(Value::Null);
         let claves: Vec<&str> = std::iter::once("").chain(partituras::CLAVES.iter().map(|c| c.0)).collect();
         let clave = get("clave").as_str().filter(|c| claves.contains(c)).unwrap_or("").to_string();
+        let piano_elegido = get("clave").as_str() == Some("piano");
         let e = Arc::new(Mutex::new(Estado {
-            proyecto: None, version: None, hist: vec![], rehechos: vec![], fig_nueva: "negra", puntillo: false, insertar: false, espera: 0.0,
+            piano_elegido, proyecto: None, version: None, hist: vec![], rehechos: vec![], fig_nueva: "negra", puntillo: false, insertar: false, espera: 0.0,
             notas: vec![], letra: vec![], acordes: vec![], tempos: vec![], repeticiones: None, instrumental: vec![], acompanamiento: vec![], piano: false, bpm: 120.0,
             tempo: 0, sel: -1, cambios: false, clave, tonalidad: get("tonalidad").as_i64().map(|q| q as i32), nombres: get("nombres").as_bool().unwrap_or(true),
             plegar: get("repeticiones").as_bool().unwrap_or(true), zoom: get("zoom").as_i64().unwrap_or(100) as i32, panel_izq: true,
@@ -592,8 +595,10 @@ impl ControlPartituras {
             ias: ias(&e),
             filas: (0..e.notas.len()).map(|i| e.fila(i)).collect(),
             sel: e.sel as i32,
-            claves: std::iter::once("Clave automática".to_string()).chain(partituras::CLAVES.iter().map(|c| c.1.to_string())).collect(),
-            clave_actual: std::iter::once("").chain(partituras::CLAVES.iter().map(|c| c.0)).position(|c| c == e.clave).unwrap_or(0),
+            claves: std::iter::once("Clave automática".to_string()).chain(partituras::CLAVES.iter().map(|c| c.1.to_string()))
+                .chain(std::iter::once("Piano (Sol y Fa)".to_string())).collect(),
+            clave_actual: if e.piano_elegido { partituras::CLAVES.len() + 1 } else {
+                std::iter::once("").chain(partituras::CLAVES.iter().map(|c| c.0)).position(|c| c == e.clave).unwrap_or(0) },
             tonalidades: tonalidades().into_iter().map(|t| t.0).collect(),
             tonalidad_actual: tonalidades().iter().position(|t| t.1 == e.tonalidad).unwrap_or(0),
             tempo_boton_activo: hay && notas,
@@ -951,9 +956,10 @@ impl ControlPartituras {
     }
 
     pub fn elegir_clave(&self, i: usize) {
-        let c = if i == 0 { "" } else { partituras::CLAVES.get(i - 1).map_or("", |c| c.0) };
-        Self::guardar_ajuste("clave", c.into());
-        self.editar(|e| { e.clave = c.into(); e.dibujar(); })
+        let piano = i == partituras::CLAVES.len() + 1;
+        let c = if i == 0 || piano { "" } else { partituras::CLAVES.get(i - 1).map_or("", |c| c.0) };
+        Self::guardar_ajuste("clave", if piano { "piano" } else { c }.into());
+        self.editar(|e| { e.clave = c.into(); e.piano_elegido = piano; e.dibujar(); })
     }
     pub fn elegir_tonalidad(&self, i: usize) {
         let q = tonalidades().get(i).and_then(|t| t.1);
@@ -1326,6 +1332,7 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
         let e = tomar(&self.e);
         orden["clave"] = if e.clave.is_empty() { Value::Null } else { json!(e.clave) };
         orden["nombres"] = json!(e.nombres);
+        orden["piano"] = json!(e.piano_elegido);
         orden["armadura"] = json!(e.tonalidad);
     }
 

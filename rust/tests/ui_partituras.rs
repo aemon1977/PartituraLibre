@@ -423,6 +423,12 @@ fn edicion_de_notas_atajos_y_deshacer() {
     pt.elegir_tonalidad(partituras::tonalidades().iter().position(|t| t.1 == Some(2)).unwrap());
     let v = pt.vista();
     assert!(v.clave_actual > 0 && v.tonalidad_actual > 0);
+    // «Piano (Sol y Fa)», la última: la clave sigue automática y se recuerda al volver a abrir
+    let piano = partitura_libre::partituras::CLAVES.len() + 1;
+    assert_eq!(pt.vista().claves[piano], "Piano (Sol y Fa)");
+    pt.elegir_clave(piano);
+    assert_eq!(pt.vista().clave_actual, piano);
+    assert_eq!(partitura_libre::config::cargar()["clave"], "piano");
 }
 
 #[test]
