@@ -34,11 +34,9 @@ pub fn modesto(n: Option<usize>, gb: Option<f64>) -> bool {
     n <= 4 || (0.0 < gb && gb < 12.0)
 }
 
-/// Hilos para los análisis: todos menos uno; en equipos modestos, la mitad (para que no se caliente).
-pub fn hilos_de_calculo() -> usize {
-    let n = nucleos();
-    if modesto(Some(n), None) { (n / 2).max(1) } else { n.saturating_sub(1).max(1) }
-}
+/// Hilos para los análisis: todos menos uno, que queda para la ventana, el sonido y el sistema. En un equipo de
+/// 4 hilos son 3 (con la mitad, 2, el Blackview tardaba unos 25 minutos por canción).
+pub fn hilos_de_calculo() -> usize { nucleos().saturating_sub(1).max(1) }
 
 /// Entorno de ONNX Runtime compartido por todas las sesiones.
 pub fn entorno_ort() -> ort::Result<&'static Environment> {
