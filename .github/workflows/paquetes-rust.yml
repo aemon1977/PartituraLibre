@@ -45,6 +45,9 @@ jobs:
           key: avx2
       - name: Compilar
         run: cargo build --release --bins
+      - name: Opciones con las que se compiló whisper.cpp (para diagnosticar su velocidad)
+        shell: pwsh
+        run: Get-Content target/release/build/whisper-rs-sys-*/output | Select-String -Pattern "Generator|C compiler|BUILD_TYPE|AVX|/arch|/O[12dx]|x86 detected|ggml-cpu|Release|Debug" | Select-Object -First 80
       - name: Los .exe llevan dentro el icono original
         shell: python
         run: |
