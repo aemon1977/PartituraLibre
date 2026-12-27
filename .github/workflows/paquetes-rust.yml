@@ -20,6 +20,17 @@ defaults:
   run:
     working-directory: rust
 
+# whisper.cpp (ggml) elegía las instrucciones según la máquina que compila: en Windows (MSVC) se quedaba sin AVX2 y la
+# letra iba unas 29 veces más lenta (174 s por trozo de 30 s en un Ryzen 5 7430U, frente a 6 s en Linux). Fijas:
+# AVX2/FMA/F16C, que tienen todos los x86-64 desde 2013 (Haswell, Ryzen). whisper-rs-sys no recompila al cambiarlas:
+# si se tocan, cambiar también `key` de rust-cache.
+env:
+  GGML_NATIVE: "OFF"
+  GGML_AVX: "ON"
+  GGML_AVX2: "ON"
+  GGML_FMA: "ON"
+  GGML_F16C: "ON"
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -31,6 +42,7 @@ jobs:
         with:
           workspaces: rust
           cache-on-failure: true
+          key: avx2
       - name: Compilar
         run: cargo build --release --bins
       - name: Los .exe llevan dentro el icono original
@@ -172,6 +184,7 @@ jobs:
         with:
           workspaces: rust
           cache-on-failure: true
+          key: avx2
       - name: Herramientas para compilar (solo en esta máquina)
         run: sudo apt-get update && sudo apt-get install -y pkg-config cmake clang libasound2-dev libfontconfig1-dev libxkbcommon-dev
       - name: Compilar
