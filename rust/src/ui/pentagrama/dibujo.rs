@@ -221,18 +221,7 @@ impl Pentagrama {
         } else if !piezas.is_empty() {
             v.push(texto(izq + 2.0, y(8.0) - 6.0 * z, &(piezas[0].compas + 1).to_string(), f_peque.0, f_peque.1, TENUE));
         }
-        let graves: Vec<i64> = piezas
-            .iter()
-            .filter(|p| p.silencio.is_none() && !(self.abajo_desde.is_some() && p.abajo))
-            .flat_map(|p| p.col.iter().map(|&i| partituras::posicion(self.notas[i][2] as i64, self.clave_nota(i), self.armadura).0))
-            .collect();
-        let texto_y = if self.piano {
-            14.5 * e
-        } else {
-            let y = (graves.iter().map(|&q| 0.5 - (q.max(-10)) as f64 / 2.0).fold(1.4, f64::max) + 1.0) * e;
-            if self.abajo_desde.is_some() { y.min(6.5 * e) } else { y } // que no pise el pentagrama del acompañamiento
-        };
-        let acorde_y = 10.5f64.min(graves.iter().map(|&q| q.min(17) as f64 / 2.0 + 1.7).fold(6.2, f64::max)) * e;
+        let (acorde_y, texto_y) = self.alturas(piezas);
         let letras = Self::de_mas(piezas).1;
         let mut compas_actual: Option<usize> = None;
         let mut estado: std::collections::HashMap<(i64, i64), i64> = Default::default();

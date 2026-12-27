@@ -36,17 +36,57 @@ impl Pentagrama {
         )
     }
 
+    /// (acorde_y, texto_y) del sistema: cuánto suben los acordes sobre la línea de abajo del pentagrama (por encima de
+    /// la nota más aguda) y cuánto baja la letra (por debajo de la más grave). Las usan el dibujo y la maqueta.
+    pub(crate) fn alturas(&self, piezas: &[Pieza]) -> (f64, f64) {
+        let e = ESP * self.zoom;
+        let graves: Vec<i64> = piezas
+            .iter()
+            .filter(|p| p.silencio.is_none() && !(self.abajo_desde.is_some() && p.abajo))
+            .flat_map(|p| p.col.iter().map(|&i| partituras::posicion(self.notas[i][2] as i64, self.clave_nota(i), self.armadura).0))
+            .collect();
+        let texto_y = if self.piano {
+            14.5 * e
+        } else {
+            let y = (graves.iter().map(|&q| 0.5 - (q.max(-10)) as f64 / 2.0).fold(1.4, f64::max) + 1.0) * e;
+            if self.abajo_desde.is_some() { y.min(6.5 * e) } else { y } // que no pise el pentagrama del acompañamiento
+        };
+        let acorde_y = 10.5f64.min(graves.iter().map(|&q| q.min(17) as f64 / 2.0 + 1.7).fold(6.2, f64::max)) * e;
+        (acorde_y, texto_y)
+    }
+
+    /// Alto del sistema. Con un pentagrama, el que ocupa lo que lleva (antes se reservaba siempre sitio para tempo,
+    /// signos y notas muy agudas, y en pantalla quedaban las líneas muy separadas); con dos, como en Python.
     pub(crate) fn alto_sistema(&self, z: f64, piezas: &[Pieza]) -> f64 {
         let (corchete, letras) = Self::de_mas(piezas);
         let si = |c: bool, v: f64| if c { v * z } else { 0.0 };
-        (if self.dos() { (15.0 + self.separacion()) * ESP * z } else { 15.0 * ESP * z })
-            + si(self.hay_letra(), 19.0) + si(self.nombres, 30.0) + si(!self.acordes.is_empty(), 22.0)
-            + si(!self.notas.is_empty(), 20.0) + 19.0 * z * letras as f64 + si(corchete, 20.0)
+        if self.dos() {
+            return (15.0 + self.separacion()) * ESP * z
+                + si(self.hay_letra(), 19.0) + si(self.nombres, 30.0) + si(!self.acordes.is_empty(), 22.0)
+                + si(!self.notas.is_empty(), 20.0) + 19.0 * z * letras as f64 + si(corchete, 20.0);
+        }
+        let (_, texto_y) = self.alturas(piezas);
+        let hay_letra = self.hay_letra();
+        // última línea de letra (línea base + 5 de descendentes) y nombres de las notas (dos filas de 14 y 16 de alto)
+        // solo si en este sistema se canta algo (un tramo instrumental no deja el hueco de la letra)
+        let canta = piezas.iter().any(|p| !p.versos.is_empty() || !p.ligada && !self.cantado(&p.col).is_empty());
+        let letra = if canta { texto_y + 13.0 * z + 19.0 * z * letras as f64 + 5.0 * z } else { 0.0 };
+        // los nombres van bajo la línea de la letra si la partitura tiene letra (como en el dibujo)
+        let nombres = if self.nombres { texto_y + si(hay_letra, 19.0) + 19.0 * z * letras as f64 + 30.0 * z } else { 0.0 };
+        self.sobre(z, piezas) + texto_y.max(letra).max(nombres) + 1.5 * ESP * z
     }
 
+    /// De lo alto del sistema a la línea de abajo del pentagrama.
     pub(crate) fn sobre(&self, z: f64, piezas: &[Pieza]) -> f64 {
-        8.5 * ESP * z + if self.acordes.is_empty() { 0.0 } else { 22.0 * z } + if self.notas.is_empty() { 0.0 } else { 20.0 * z }
-            + if Self::de_mas(piezas).0 { 20.0 * z } else { 0.0 }
+        if self.dos() {
+            return 8.5 * ESP * z + if self.acordes.is_empty() { 0.0 } else { 22.0 * z } + if self.notas.is_empty() { 0.0 } else { 20.0 * z }
+                + if Self::de_mas(piezas).0 { 20.0 * z } else { 0.0 };
+        }
+        let (acorde_y, _) = self.alturas(piezas);
+        let encima = if self.acordes.is_empty() { 0.0 } else { 22.0 * z }; // el tempo y los signos van sobre los acordes
+        let tempo = piezas.iter().any(|p| p.tempo.is_some() || p.rotulo.is_some());
+        // las barras de repetición van en el pentagrama; encima solo el corchete de «1.ª vez»
+        acorde_y + 1.5 * ESP * z + if Self::de_mas(piezas).0 { encima + 20.0 * z + ESP * z } else if tempo { encima } else { 0.0 }
     }
 
     fn piezas(&mut self) -> Vec<Pieza> {
