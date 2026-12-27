@@ -392,10 +392,23 @@ fn conectar_partituras(ui: &Aplicacion, c: &Controladores) {
     g.on_tecla({ let p = p.clone(); move |t, ctrl, mayus| p.tecla(&t, ctrl, mayus) });
     // reloj de la reproducción (40 ms) y de la captura (60 ms ≈ cada vuelta y media); solo hacen algo si suena o se graba
     let timer = slint::Timer::default();
-    let (p, k) = (c.partituras.clone(), c.partituras.captura.clone());
-    let mut vueltas = 0u32;
+    let (p, k, w) = (c.partituras.clone(), c.partituras.captura.clone(), ui.as_weak());
+    let (mut vueltas, mut libre) = (0u32, std::time::Instant::now());
     timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(40), move || {
-        p.tic();
+        // Pintar la hoja cuesta (≈24 ms aquí, el doble en un equipo modesto): tras cada repintado se deja libre la mitad
+        // de lo que costó, para que la ventana y el sonido no se queden sin tiempo; en un equipo lento la hoja va a saltos.
+        if std::time::Instant::now() >= libre && p.tic() && let Some(ui) = w.upgrade() {
+            let inicio = std::time::Instant::now();
+            let g = ui.global::<PartiturasEstado>();
+            let (tiempo, posicion) = p.reloj_de_reproduccion();
+            g.set_tiempo(tiempo.into());
+            g.set_posicion(posicion);
+            let (imagen, alto, desp) = p.imagen();
+            g.set_hoja(imagen);
+            g.set_alto_documento(alto);
+            g.set_desplazamiento(desp);
+            libre = inicio + inicio.elapsed() * 3 / 2;
+        }
         vueltas += 1;
         if vueltas % 3 == 2 { k.tic(); }
     });

@@ -1131,6 +1131,12 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
 
     /// Lleva la partitura al segundo `t` (cursor, nota sonando, vista que acompaña).
     pub fn seguir_a(&self, t: f64) {
+        self.colocar(t);
+        self.avisar();
+    }
+
+    /// Cursor, nota que suena y desplazamiento en `t`, sin repintar (`seguir_a` repinta todo; el reloj, solo la hoja).
+    fn colocar(&self, t: f64) {
         {
             let mut e = tomar(&self.e);
             let i = e.notas.iter().position(|n| n[0] <= t && t < n[1]).map_or(-1, |i| i as i64);
@@ -1147,19 +1153,28 @@ Con guiones puedes marcar otra división («be-be-ré»).", &inicial, move |r| {
                 e.limitar();
             }
         }
-        self.avisar();
     }
 
-    /// Cada 40 ms mientras suena.
-    pub fn tic(&self) {
+    /// Cada 40 ms mientras suena. True: hay que repintar la hoja, el tiempo y la barra (y nada más: repintar todo el
+    /// programa 25 veces por segundo, con Ajustes leyendo el disco, saturaba equipos modestos y la hoja se quedaba atrás).
+    pub fn tic(&self) -> bool {
         let (suena, t, dur) = { let e = tomar(&self.e); (e.sonando, self_ahora(&e, &self.svc), e.duracion) };
-        if !suena { return; }
+        if !suena { return false; }
         if t >= dur {
             { let mut e = tomar(&self.e); self.svc.salida.parar(); e.sonando = false; e.pos = 0.0; }
             self.detener();
-        } else {
-            self.seguir_a(t);
+            return false;
         }
+        self.colocar(t);
+        true
+    }
+
+    /// (tiempo, posición) del reproductor, como en la vista.
+    pub fn reloj_de_reproduccion(&self) -> (String, f32) {
+        let e = tomar(&self.e);
+        let dur = e.duracion;
+        let t = if e.sonando { self_ahora(&e, &self.svc).min(dur) } else { e.pos };
+        (format!("{} / {}", reloj_texto(t), reloj_texto(dur)), if dur > 0.0 { (t / dur).clamp(0.0, 1.0) as f32 } else { 0.0 })
     }
 
     pub fn sonando(&self) -> bool { tomar(&self.e).sonando }

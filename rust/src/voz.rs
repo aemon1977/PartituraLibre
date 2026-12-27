@@ -220,6 +220,9 @@ fn separar_aparte(audio: &str, destino: &Path, id: &Value) -> Result<(), Fallo> 
         }
     }
     let estado = hijo.wait().map_err(mal)?;
+    if tareas::parada_pedida(None) { // el separador se cierra solo (código 1) al ver la parada: no es un fallo
+        return Err(Fallo::Parada);
+    }
     if !estado.success() || !destino.is_file() {
         return Err(Fallo::Error(if fallo.is_empty() {
             format!("el separador se cerró (código {}); suele ser falta de memoria", estado.code().unwrap_or(-1))
@@ -286,7 +289,8 @@ fn transcribir(ctx: &mut Option<WhisperContext>, modelo: &Path, o: &Value, aj: &
     pasada(ctx, &muestras, &idioma, aj, cantada, palabras, 0.0, !cantada, vad.as_deref(), &mut |s| {
         if tareas::parada_pedida(None) { return; }
         *hasta = s.fin + desfase;
-        if !s.texto.is_empty() && !(cantada && letras::es_relleno(&s.texto, s.logprob)) {
+        // compresión > 2.4: el modelo se ha quedado en bucle («No, no, no…» ×100); el hueco se vuelve a escuchar
+        if !s.texto.is_empty() && !(cantada && (letras::es_relleno(&s.texto, s.logprob) || s.compresion > 2.4)) {
             tramos.push((s.inicio, s.fin));
             emitir("segmento", segmento(o, s, desfase, cantada, dur, None));
         }
@@ -298,6 +302,9 @@ fn transcribir(ctx: &mut Option<WhisperContext>, modelo: &Path, o: &Value, aj: &
     let mut nuevos = Vec::new();
     for (a, b) in huecos {
         let (i, f) = ((a * SR as f64) as usize, ((b * SR as f64) as usize).min(muestras.len()));
+        // Empieza medio segundo antes de que entre la voz: con mucho silencio delante el modelo se queda en bucle.
+        let i = muestras[i..f.max(i)].iter().position(|x| x.abs() > 0.02).map_or(f, |p| (i + p).saturating_sub(SR as usize / 2).max(i));
+        let a = i as f64 / SR as f64;
         if f > i {
             nuevos.extend(pasada(ctx, &muestras[i..f], &idioma, aj, true, palabras, a, false, None, &mut |_| {})?);
         }
